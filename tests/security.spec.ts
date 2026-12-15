@@ -42,15 +42,56 @@ test("production CSP uses fresh nonces, hydrates the page, and blocks injected s
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(errors).toEqual([]);
   expect(await page.locator("script:not([type='application/ld+json'])").evaluateAll((nodes) => nodes.every((node) => ((node as HTMLScriptElement).nonce ?? "").length > 0))).toBe(true);
-  const injected = await page.evaluate(() => {
-    const script = document.createElement("script");
-    script.textContent = "window.__devguardInjected = true";
-    document.body.append(script);
-    return (window as unknown as { __devguardInjected?: boolean }).__devguardInjected;
-  });
-  expect(injected).toBeUndefined();
   const second = await page.reload();
   expect(second!.headers()["content-security-policy"].match(/'nonce-([^']+)'/)?.[1]).not.toBe(nonce);
+
+  // Deliver attacker-controlled markup in a real document response. Executing the
+  // attack itself through DevTools evaluation is not a normal page script context.
+  await page.addInitScript(() => {
+    const state = window as unknown as { __cspViolations: string[] };
+    state.__cspViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) => {
+      state.__cspViolations.push(`${event.disposition}:${event.effectiveDirective}:${event.blockedURI}`);
+    });
+  });
+  let originalPolicy = "";
+  await page.route((url) => url.pathname === "/" && url.searchParams.has("csp-probe"), async (route) => {
+    const original = await route.fetch();
+    originalPolicy = original.headers()["content-security-policy"];
+    const html = await original.text();
+    const payload = '<script id="csp-script-probe">window.__devguardInjected = true</script>';
+    const eventPayload = '<img id="csp-event-probe" src="data:image/png;base64,AA==" onerror="window.__devguardEventInjected = true">';
+    const headers = { ...original.headers() };
+    // A local, intercepted control response proves the payload is executable.
+    // The application's production policy is never changed.
+    if (new URL(route.request().url()).searchParams.get("csp-probe") === "control") {
+      delete headers["content-security-policy"];
+    }
+    delete headers["content-length"];
+    delete headers["content-encoding"];
+    await route.fulfill({
+      response: original,
+      headers,
+      body: html.replace("</head>", `${payload}</head>`).replace("<body>", `<body>${eventPayload}`),
+    });
+  });
+  const probeResponse = await page.goto("/?csp-probe=1");
+  expect(probeResponse!.headers()["content-security-policy"]).toBe(originalPolicy);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations)).toEqual(expect.arrayContaining([
+    "enforce:script-src-elem:inline",
+    "enforce:script-src-attr:inline",
+  ]));
+  const probes = await page.evaluate(() => {
+    const state = window as unknown as { __devguardInjected?: boolean; __devguardEventInjected?: boolean };
+    return { script: state.__devguardInjected, event: state.__devguardEventInjected };
+  });
+  expect(probes.script).toBeUndefined();
+  expect(probes.event).toBeUndefined();
+  await page.goto("/?csp-probe=control");
+  await expect.poll(() => page.evaluate(() => {
+    const state = window as unknown as { __devguardInjected?: boolean; __devguardEventInjected?: boolean };
+    return { script: state.__devguardInjected, event: state.__devguardEventInjected };
+  })).toEqual({ script: true, event: true });
 });
 
 test("switching accounts does not display the previous user's assessment data", async ({ page }) => {
