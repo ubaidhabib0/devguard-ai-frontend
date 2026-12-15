@@ -90,7 +90,7 @@ test("a failed configuration request can be retried without initiating checkout"
     return true;
   } });
   await page.goto("/#plans");
-  await expect(page.getByRole("alert")).toContainText("Payment availability is temporarily unavailable.");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Payment availability is temporarily unavailable.");
   await expect(page.getByRole("button", { name: "Checkout unavailable" })).toBeDisabled();
   await page.getByRole("button", { name: "Retry availability" }).click();
   await expect(page.getByRole("button", { name: "Upgrade to Pro" })).toBeEnabled();
@@ -139,7 +139,7 @@ test("a success query without one payment reference never claims a payment", asy
   const state = await mockBilling(page);
   await page.goto("/?billing=success");
   await expect(page.getByRole("heading", { name: "Plans & billing" })).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("does not contain one valid payment reference");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("does not contain one valid payment reference");
   await expect(page.getByRole("region", { name: "Your current plan" })).toContainText("Free plan");
   expect(state.requests.some((request) => request.path.includes("/billing/sync"))).toBe(false);
   await expect(page.getByText("Your Pro subscription is verified.", { exact: false })).toHaveCount(0);
@@ -256,7 +256,7 @@ test("Safepay test checkout rejects a different environment's host", async ({ pa
   } });
   await page.goto("/#plans");
   await page.getByRole("button", { name: "Upgrade to Pro" }).click();
-  await expect(page.getByRole("alert")).toContainText("The payment service returned an unexpected billing address.");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The payment service returned an unexpected billing address.");
   await expect(page).toHaveURL(/\/#plans$/);
   await expect(page.getByRole("button", { name: "Upgrade to Pro" })).toBeEnabled();
 });
