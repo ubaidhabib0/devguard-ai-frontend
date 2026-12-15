@@ -135,6 +135,7 @@ td small { display: block; color: var(--muted); margin-top: 3px; }
 .form-stack { display: flex; flex-direction: column; gap: 17px; }
 .form-stack > label:not(.check-line, .drop-zone) { display: grid; gap: 7px; font-size: 13px; font-weight: 685; }
 .form-stack small { font-size: 12px; font-weight: 450; color: var(--muted); }
+.form-note { font-size: 12px; line-height: 1.6; color: var(--muted); }
 input:not([type=checkbox], [type=file]), select { min-height: 41px; width: 100%; border-radius: 8px; background: #fff; border: 1px solid #cddcd3; color: var(--ink); padding: 8px 11px; font-size: 14px; }
 input::placeholder { color: #687c70; }
 input[type=checkbox] { accent-color: var(--green); width: 16px; height: 16px; flex: none; margin: 1px 0 0; }

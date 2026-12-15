@@ -64,28 +64,56 @@ export interface Results {
 }
 export type Overview = Record<Status | "total", number> & { recent: Assessment[] };
 export interface Configuration { billing_enabled: boolean; reputation_enabled: boolean }
+export const SESSION_EXPIRED_EVENT = "devguard:session-expired";
+
+type ApiOptions = RequestInit & { timeoutMs?: number };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
+export async function api<T>(path: string, init?: ApiOptions): Promise<T> {
+  const { timeoutMs = 90_000, signal, ...options } = init ?? {};
+  const controller = new AbortController();
+  let timedOut = false;
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   try {
-    response = await fetch(`/api/v1${path}`, { cache: "no-store", ...init });
+    const response = await fetch(`/api/v1${path}`, {
+      ...options, cache: "no-store", credentials: "same-origin", signal: controller.signal,
+    });
+    if (!response.ok) {
+      if (response.status === 401 && !path.startsWith("/auth/") && !signal?.aborted && typeof window !== "undefined") {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      }
+      const payload = await response.json().catch(() => null);
+      const detail = payload?.detail;
+      const message = typeof detail === "string" ? detail : Array.isArray(detail)
+        ? detail.map((value) => `${value.loc?.at(-1) ?? "Input"}: ${value.msg}`).join(" · ")
+        : `Request unsuccessful (HTTP ${response.status}).`;
+      throw new ApiError(response.status, message);
+    }
+    if (response.status === 204) return undefined as T;
+    try {
+      return await response.json() as T;
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      throw new ApiError(502, "DevGuard returned an invalid response. Please try again.");
+    }
   } catch (error) {
-    if (init?.signal?.aborted) throw error;
+    if (signal?.aborted) throw error;
+    if (timedOut) throw new ApiError(0, "DevGuard took too long to respond. Try again; the service may be starting up.");
+    if (error instanceof ApiError) throw error;
     throw new ApiError(0, "Could not connect to DevGuard. Try again.");
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
   }
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null);
-    const detail = payload?.detail;
-    const message = typeof detail === "string" ? detail : Array.isArray(detail)
-      ? detail.map((value) => `${value.loc?.at(-1) ?? "Input"}: ${value.msg}`).join(" · ")
-      : `Request unsuccessful (HTTP ${response.status}).`;
-    throw new ApiError(response.status, message);
-  }
-  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 export function post<T>(path: string, payload: unknown) {

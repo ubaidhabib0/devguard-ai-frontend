@@ -6,7 +6,7 @@ import {
   CircleHelp, Clock3, CodeXml, CreditCard, FileArchive, Fingerprint, GitFork, Globe, History, LayoutGrid,
   Link2, LoaderCircle, LockKeyhole, LogOut, Menu, ScanLine, Search, Shield, ShieldAlert, ShieldCheck, X,
 } from "lucide-react";
-import { api, ApiError, post, type Assessment, type Configuration, type Kind, type Overview, type Status, type User } from "./api";
+import { api, ApiError, post, SESSION_EXPIRED_EVENT, type Assessment, type Configuration, type Kind, type Overview, type Status, type User } from "./api";
 import { Report } from "./report";
 
 type View = "overview" | "project" | "website" | "phishing" | "history" | "plans";
@@ -45,13 +45,42 @@ export default function Home() {
   const [banner, setBanner] = useState("");
   const [mobile, setMobile] = useState(false);
   const main = useRef<HTMLElement>(null);
-  const updateUser = useCallback(async () => {
-    try { setUser(await api<User>("/auth/me")); }
-    catch (error) {
-      if (error instanceof ApiError && error.status === 401) setUser(null);
-      else setBanner(errorText(error));
-    } finally { setAuthReady(true); }
+  const profileRequest = useRef<AbortController | null>(null);
+  const clearSession = useCallback(() => {
+    profileRequest.current?.abort();
+    setUser(null);
+    setConfiguration(null);
+    setConfigError("");
+    setAuthReady(true);
   }, []);
+  const updateUser = useCallback(async () => {
+    profileRequest.current?.abort();
+    const controller = new AbortController();
+    profileRequest.current = controller;
+    try {
+      const profile = await api<User>("/auth/me", { signal: controller.signal });
+      if (!controller.signal.aborted) setUser(profile);
+    }
+    catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) clearSession();
+      else setBanner(errorText(error));
+    } finally { if (!controller.signal.aborted) setAuthReady(true); }
+  }, [clearSession]);
+
+  useEffect(() => {
+    const expire = () => {
+      clearSession();
+      setBanner("Your session has expired. Sign in again to continue.");
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, expire);
+    window.addEventListener("focus", updateUser);
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, expire);
+      window.removeEventListener("focus", updateUser);
+      profileRequest.current?.abort();
+    };
+  }, [clearSession, updateUser]);
 
   useEffect(() => {
     const sync = () => setLocation(readLocation());
@@ -92,10 +121,10 @@ export default function Home() {
   }, []);
 
   async function signOut() {
+    profileRequest.current?.abort();
     try {
       await post<void>("/auth/session/logout", {});
-      setUser(null);
-      setConfiguration(null);
+      clearSession();
       setBanner("");
       navigate("overview");
     } catch (error) { setBanner(errorText(error)); }
@@ -142,17 +171,17 @@ export default function Home() {
         </header>
         <main className="main-content" tabIndex={-1} id="main" ref={main}>
           {banner && <div className="notice banner" role="status">{banner}<button className="icon-button" aria-label="Dismiss notice" onClick={() => setBanner("")}><X size={16} /></button></div>}
-          {view === "overview" ? <OverviewView user={user} open={navigate} start={() => user ? navigate("project") : setAuthMode("register")} /> :
+          {view === "overview" ? <OverviewView key={user?.id ?? "guest"} user={user} open={navigate} start={() => user ? navigate("project") : setAuthMode("register")} /> :
             !authReady ? <Loading text="Checking your session" /> :
             !user && view !== "plans" ? <section className="panel gate"><span className="tool-icon green"><LockKeyhole size={24} /></span><h1>{viewNames[view]}</h1><p>Sign in to run assessments and keep your reports together.</p><button className="button primary" onClick={() => setAuthMode("login")}>Sign in <ArrowRight size={16} /></button><button className="button quiet" onClick={() => setAuthMode("register")}>Create account</button></section> :
-            tool && user ? <ScanForm key={tool.view} tool={tool} user={user} configuration={configuration} onSubmit={submitted} openPlans={() => navigate("plans")} /> :
-            view === "plans" ? <Plans user={user} configuration={configuration} configError={configError} signUp={() => setAuthMode("register")} /> :
-            location.id ? <AssessmentView key={location.id} id={location.id} back={() => navigate("history")} /> :
-            <HistoryView open={(id) => navigate("history", id)} start={() => navigate("project")} />}
+            tool && user ? <ScanForm key={`${user.id}-${tool.view}`} tool={tool} user={user} configuration={configuration} onSubmit={submitted} openPlans={() => navigate("plans")} /> :
+            view === "plans" ? <Plans key={user?.id ?? "guest"} user={user} configuration={configuration} configError={configError} signUp={() => setAuthMode("register")} /> :
+            location.id ? <AssessmentView key={`${user?.id}-${location.id}`} id={location.id} back={() => navigate("history")} /> :
+            <HistoryView key={user?.id} open={(id) => navigate("history", id)} start={() => navigate("project")} />}
         </main>
         <footer className="page-footer"><span>DevGuard AI</span><span>Code quality · Website security · Phishing detection</span></footer>
       </div>
-      {authMode && <AuthDialog mode={authMode} close={() => setAuthMode(null)} change={setAuthMode} onSuccess={(profile) => { setUser(profile); setAuthReady(true); setAuthMode(null); setBanner(""); }} />}
+      {authMode && <AuthDialog mode={authMode} close={() => setAuthMode(null)} change={setAuthMode} onSuccess={(profile) => { profileRequest.current?.abort(); setUser(profile); setConfiguration(null); setConfigError(""); setAuthReady(true); setAuthMode(null); setBanner(""); }} />}
     </div>
   );
 }
@@ -176,8 +205,8 @@ function AuthDialog({ mode, close, change, onSuccess }: { mode: "login" | "regis
     catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   }
-  return <dialog ref={dialog} onCancel={(event) => { event.preventDefault(); close(); }} aria-labelledby="auth-title">
-    <div className="dialog-heading"><span className="logo"><ShieldCheck size={23} /></span><button className="icon-button" type="button" aria-label="Close sign-in dialog" onClick={close}><X size={22} /></button></div>
+  return <dialog ref={dialog} onCancel={(event) => { event.preventDefault(); if (!busy) close(); }} aria-labelledby="auth-title">
+    <div className="dialog-heading"><span className="logo"><ShieldCheck size={23} /></span><button className="icon-button" type="button" aria-label="Close sign-in dialog" disabled={busy} onClick={close}><X size={22} /></button></div>
     <h2 id="auth-title">{register ? "Create your account" : "Sign in to DevGuard"}</h2>
     <p>{register ? "Start your free security workspace." : "Access your assessments and reports."}</p>
     <form className="form-stack" onSubmit={submit}>
@@ -187,7 +216,7 @@ function AuthDialog({ mode, close, change, onSuccess }: { mode: "login" | "regis
       {error && <ErrorNote message={error} />}
       <button type="submit" className="button primary" disabled={busy}>{busy && <LoaderCircle className="spin" size={17} />}{register ? "Create account" : "Sign in"}</button>
     </form>
-    <div className="dialog-switch">{register ? "Already have an account?" : "New to DevGuard?"} <button className="text-button" onClick={() => { setError(""); change(register ? "login" : "register"); }}>{register ? "Sign in" : "Create an account"}</button></div>
+    <div className="dialog-switch">{register ? "Already have an account?" : "New to DevGuard?"} <button className="text-button" disabled={busy} onClick={() => { setError(""); change(register ? "login" : "register"); }}>{register ? "Sign in" : "Create an account"}</button></div>
   </dialog>;
 }
 
@@ -207,15 +236,17 @@ function OverviewView({ user, open, start }: { user: User | null; open: (view: V
   const [error, setError] = useState("");
   useEffect(() => {
     if (!user?.id) return;
-    let active = true;
-    function refresh() {
-      api<Overview>("/assessments/overview").then((value) => {
-        if (active) { setData(value); setError(""); }
-      }).catch((failure) => { if (active) setError(errorText(failure)); });
+    const controller = new AbortController();
+    let task: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const value = await api<Overview>("/assessments/overview", { signal: controller.signal });
+        if (!controller.signal.aborted) { setData(value); setError(""); }
+      } catch (failure) { if (!controller.signal.aborted) setError(errorText(failure)); }
+      if (!controller.signal.aborted) task = setTimeout(refresh, 6000);
     }
-    refresh();
-    const interval = window.setInterval(refresh, 6000);
-    return () => { active = false; clearInterval(interval); };
+    void refresh();
+    return () => { controller.abort(); clearTimeout(task); };
   }, [user?.id]);
   const totals = user ? data : emptyOverview;
   const stats = [
@@ -262,7 +293,7 @@ function ScanForm({ tool, user, configuration, onSubmit, openPlans }: { tool: ty
       let next: Assessment;
       if (view === "project" && mode === "zip") {
         if (!file || !file.name.toLowerCase().endsWith(".zip") || !file.size || file.size > 15 * 1024 * 1024) throw new Error("Choose a nonempty ZIP archive of up to 15 MiB.");
-        next = await api<Assessment>(`/assessments/zip?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: { "Content-Type": "application/zip" } });
+        next = await api<Assessment>(`/assessments/zip?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: { "Content-Type": "application/zip" }, timeoutMs: 180_000 });
       } else if (view === "project") {
         next = await post<Assessment>("/assessments/github", { url });
       } else if (view === "website") {
@@ -298,6 +329,7 @@ function ScanForm({ tool, user, configuration, onSubmit, openPlans }: { tool: ty
             <label className="check-line authorization"><input type="checkbox" checked={authorized} onChange={(event) => setAuthorized(event.target.checked)} required/><span>I own this website or have permission to assess it.</span></label>
           </>}
           {view === "phishing" && <label className="check-line"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={!configuration?.reputation_enabled}/><span><strong>Check Google Web Risk</strong><small>{configuration?.reputation_enabled ? "Sends the submitted URL to Google for a phishing reputation lookup." : "Reputation lookup is currently unavailable. URL pattern checks are available."}</small></span></label>}
+          {view === "project" && <p className="form-note">Dependency lookups send package names and versions to OSV and public package registries. Your source code is not sent to those services.</p>}
           {error && <ErrorNote message={error}/>}
           <button className="button primary form-submit" disabled={busy} type="submit">{busy ? <LoaderCircle className="spin" size={18}/> : <ScanLine size={18}/>} {busy ? "Submitting…" : view === "phishing" ? "Check URL" : "Run assessment"}</button>
         </form>
@@ -373,7 +405,7 @@ function AssessmentView({ id, back }: { id: string; back: () => void }) {
   return <><button className="text-button back-link" onClick={back}><ArrowLeft size={17}/> Assessment history</button>
     {error ? <ErrorNote message={error}/> : !assessment ? <Loading text="Loading assessment"/> : <>
       <div className="dashboard-heading report-heading"><SectionHeading title={assessment.project_name}>{sourceNames[assessment.source_type]} · {date(assessment.created_at)}</SectionHeading>
-        {assessment.status === "completed" && <a className="button secondary" href={`/api/v1/assessments/${id}/pdf`}><ArrowDownToLine size={17}/> Download PDF</a>}</div>
+        {assessment.status === "completed" && <a className="button secondary" href={`/api/v1/assessments/${encodeURIComponent(id)}/pdf`}><ArrowDownToLine size={17}/> Download PDF</a>}</div>
       <div className="report-source"><span>{assessment.source_reference}</span><StatusTag status={assessment.status}/></div>
       {assessment.status === "failed" && <ErrorNote message={assessment.error_message ?? "The assessment failed."}/>}
       {(assessment.status === "pending" || assessment.status === "processing") && <div className="panel scan-progress"><LoaderCircle className="spin" size={29}/><h2>{assessment.status === "pending" ? "Assessment queued" : "Running checks"}</h2><p>You can leave this page and return from assessment history.</p><progress aria-label="Assessment progress" value={assessment.progress} max={100}/><strong>{assessment.progress}%</strong></div>}
@@ -391,7 +423,12 @@ function Plans({ user, configuration, configError, signUp }: { user: User | null
     setBusy(true); setError("");
     try {
       const result = await post<{ url: string }>(portal ? "/billing/portal" : `/billing/checkout?term=${term}`, {});
-      window.location.assign(result.url);
+      const destination = new URL(result.url);
+      const expectedHost = portal ? "billing.stripe.com" : "checkout.stripe.com";
+      if (destination.protocol !== "https:" || destination.hostname !== expectedHost || destination.username || destination.password || destination.port) {
+        throw new Error("Stripe returned an unexpected billing address. Please try again.");
+      }
+      window.location.assign(destination.href);
     } catch (failure) { setError(errorText(failure)); setBusy(false); }
   }
   return <><SectionHeading title="Plans & billing">Manage your scan allowance and access to premium checks.</SectionHeading>
