@@ -22,11 +22,19 @@ Run `npm run lint`, `npm run typecheck`, and `npm run build` to verify the front
 - HTML is dynamically rendered with a fresh script/style nonce and a strict Content Security Policy. Do not cache the HTML at a CDN or turn this app into a static export: doing so breaks nonce matching. JavaScript and CSS build assets can still be cached normally.
 - Production responses include HSTS for this hostname, `nosniff`, frame restrictions, referrer restrictions, and a limited Permissions Policy. Serve production over HTTPS.
 - API requests use the same origin and have a 90-second timeout (180 seconds for archive uploads). Submissions are not retried automatically because a timeout can happen after the backend has accepted an assessment; check history before submitting it again.
-- Billing redirects accept only the default HTTPS Stripe Checkout and Billing Portal hostnames. A future Stripe custom-domain integration must explicitly update that allowlist.
+- Billing redirects accept only explicit HTTPS provider hosts: `getsafepay.com` for Safepay live checkout, `sandbox.api.getsafepay.com` for Safepay test checkout, and the default Stripe Checkout and Billing Portal hosts for the legacy integration. Provider, environment, and portal capability determine the allowed destination; arbitrary configured hosts are not trusted.
 - Package names and versions are sent to OSV and public package registries during project checks. The project form discloses these lookups; source code is not sent to those services.
 
 ## Browser regression checks
 
-After building, run `npx playwright install chromium` once, then `npm run test:e2e`. The tests start a local production server and mock API responses; they cover CSP enforcement and hydration, account isolation, expired sessions, hostile report text, billing redirects, and invalid proxy responses. They do not replace live tests of the backend, database, or payment provider. CI runs these checks on pushes and pull requests.
+After building, run `npx playwright install chromium` once, then `npm run test:e2e`. The tests start a local production server and mock API responses and hosted payment pages; they cover CSP enforcement and hydration, account isolation, expired sessions, hostile report text, billing flows and redirects, and invalid proxy responses. They never submit a real payment or contact a payment provider. They do not replace live tests of the backend, database, or payment provider. CI runs these checks on pushes and pull requests.
 
 If using a preinstalled Chromium binary, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its absolute path. `BACKEND_URL` must be an HTTP(S) origin with no credentials, path, query string, or fragment; invalid values fail the build.
+
+## Billing behavior
+
+The public `/billing/plans` catalog supplies prices before sign-in. Signed-in users load `/billing/configuration`, which separately reports checkout, portal, and cancellation capabilities. Monthly/yearly selection survives sign-in; the customer must explicitly click Upgrade afterward. Missing configuration or a failed availability check keeps checkout disabled and provides a retry action. Test environments are clearly labeled. Payment card and bank details are entered only with the payment provider, never in this dashboard.
+
+Checkout returns open the plans screen and call the authenticated `/billing/sync` endpoint. A return URL alone never changes the plan or proves payment. The frontend displays only the backend's authoritative entitlement, distinguishes signed but unpaid events from paid subscriptions, and polls briefly for delayed provider confirmation. Customers can refresh status again if confirmation is still pending. An owned, cancellable subscription must be reported by the backend before the cancellation control appears.
+
+Cancellation requires an explicit confirmation describing its effects. The request remains pending until provider confirmation, and already verified paid access remains available through its confirmed end date. Cancellation does not automatically issue a refund. Failed payments, canceled checkout, expired checkout, and unavailable billing management have distinct states. Provider approval, merchant credentials, configured prices, and working signed webhook delivery are still required before live payments are available.

@@ -208,6 +208,18 @@ summary { cursor: pointer; }
 .header-list strong { margin-left: auto; }
 .dependency-table { margin-top: 10px; }
 .plans-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 850px; }
+.billing-account { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; padding: 20px; margin-bottom: 20px; max-width: 850px; }
+.billing-account h2 { font-size: 18px; }
+.billing-account p { font-size: 13px; color: var(--muted); margin-top: 5px; }
+.billing-availability { flex-wrap: wrap; justify-content: space-between; }
+.billing-security { gap: 7px; line-height: 1.6; }
+.billing-security svg { flex: none; }
+.billing-confirmation { padding: 20px; margin-bottom: 18px; max-width: 850px; }
+.billing-confirmation h2 { display: inline; font-size: 18px; margin-right: 10px; }
+.billing-confirmation p { font-size: 13px; line-height: 1.65; margin-top: 8px; color: var(--muted); }
+.billing-confirmation .billing-status-error { color: #9d3d34; }
+.billing-refresh { margin-left: auto; flex: none; }
+.billing-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .plan { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .plan h2 { font-size: 21px; }
 .pro-plan { border-color: #9bc6af; }

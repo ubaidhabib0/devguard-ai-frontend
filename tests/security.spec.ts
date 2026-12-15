@@ -13,7 +13,14 @@ const assessment = {
   error_message: null,
 };
 const overview = { total: 1, pending: 0, processing: 0, completed: 1, failed: 0, recent: [assessment] };
-const configuration = { billing_enabled: false, reputation_enabled: false };
+const configuration = {
+  billing_enabled: false, reputation_enabled: false, provider: "stripe", provider_name: "Stripe", mode: "test",
+  checkout_enabled: false, portal_enabled: false, cancel_enabled: false,
+  plans: {
+    monthly: { unit_amount: 599, currency: "usd", interval: "month", enabled: true },
+    yearly: { unit_amount: 1390, currency: "usd", interval: "year", enabled: true },
+  },
+};
 const json = (route: Route, value: unknown, status = 200) => route.fulfill({ status, json: value });
 
 async function openSignIn(page: Page) {
@@ -156,13 +163,17 @@ test("billing rejects script URLs instead of navigating", async ({ page }) => {
   await page.route("**/api/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/me")) return json(route, alice);
-    if (path.endsWith("/billing/configuration")) return json(route, { ...configuration, billing_enabled: true });
+    if (path.endsWith("/billing/configuration")) return json(route, { ...configuration, billing_enabled: true, checkout_enabled: true });
+    if (path.endsWith("/billing/sync")) return json(route, {
+      verified: false, user: alice, reference: null, subscription_status: "none", cancel_at_period_end: false,
+      cancellation_pending: false, can_cancel: false, current_period_end: null, checkout_status: null, payment_status: null,
+    });
     if (path.endsWith("/billing/checkout")) return json(route, { url: "javascript:window.__devguardInjected=true" });
     return json(route, overview);
   });
   await page.goto("/#plans");
   await page.getByRole("button", { name: "Upgrade to Pro" }).click();
-  await expect(page.getByText("Stripe returned an unexpected billing address. Please try again.")).toBeVisible();
+  await expect(page.getByText("The payment service returned an unexpected billing address. Please try again.")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __devguardInjected?: boolean }).__devguardInjected)).toBeUndefined();
   await expect(page).toHaveURL(/#plans$/);
 });

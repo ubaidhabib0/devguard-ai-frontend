@@ -6,7 +6,8 @@ import {
   CircleHelp, Clock3, CodeXml, CreditCard, FileArchive, Fingerprint, GitFork, Globe, History, LayoutGrid,
   Link2, LoaderCircle, LockKeyhole, LogOut, Menu, ScanLine, Search, Shield, ShieldAlert, ShieldCheck, X,
 } from "lucide-react";
-import { api, ApiError, post, SESSION_EXPIRED_EVENT, type Assessment, type Configuration, type Kind, type Overview, type Status, type User } from "./api";
+import { api, ApiError, post, SESSION_EXPIRED_EVENT, type Assessment, type BillingCatalog, type BillingTerm, type Configuration, type Kind, type Overview, type Status, type User } from "./api";
+import { Plans, type BillingReturn } from "./billing";
 import { Report } from "./report";
 
 type View = "overview" | "project" | "website" | "phishing" | "history" | "plans";
@@ -41,7 +42,11 @@ export default function Home() {
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
+  const [publicPlans, setPublicPlans] = useState<BillingCatalog | null>(null);
   const [configError, setConfigError] = useState("");
+  const [configurationAttempt, setConfigurationAttempt] = useState(0);
+  const [billingTerm, setBillingTerm] = useState<BillingTerm>("monthly");
+  const [billingReturn, setBillingReturn] = useState<BillingReturn | null>(null);
   const [banner, setBanner] = useState("");
   const [mobile, setMobile] = useState(false);
   const main = useRef<HTMLElement>(null);
@@ -85,31 +90,51 @@ export default function Home() {
   useEffect(() => {
     const sync = () => setLocation(readLocation());
     window.addEventListener("hashchange", sync);
-    const billing = new URLSearchParams(window.location.search).get("billing");
+    const parameters = new URLSearchParams(window.location.search);
+    const billing = parameters.get("billing");
     const initial = window.setTimeout(() => {
-      sync();
+      if (billing === "success" || billing === "cancelled" || billing === "portal") {
+        setBillingReturn({ kind: billing, reference: parameters.get("reference") || undefined, sessionId: parameters.get("session_id") || undefined });
+        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#plans`);
+        setLocation({ view: "plans" });
+      } else sync();
       void updateUser();
-      if (billing === "success") {
-        setBanner("Checkout finished. Your plan updates after Stripe verifies the subscription.");
-        window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-      }
     }, 0);
-    const refresh = billing === "success" ? window.setTimeout(() => { void updateUser(); }, 2500) : undefined;
     return () => {
       window.clearTimeout(initial);
-      window.clearTimeout(refresh);
       window.removeEventListener("hashchange", sync);
     };
   }, [updateUser]);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!authReady) return;
     const controller = new AbortController();
-    api<Configuration>("/billing/configuration", { signal: controller.signal })
-      .then((value) => { setConfiguration(value); setConfigError(""); })
+    const request = user?.id
+      ? api<Configuration>("/billing/configuration", { signal: controller.signal }).then((value) => { if (!controller.signal.aborted) setConfiguration(value); })
+      : api<BillingCatalog>("/billing/plans", { signal: controller.signal }).then((value) => { if (!controller.signal.aborted) setPublicPlans(value); });
+    request.then(() => { if (!controller.signal.aborted) setConfigError(""); })
       .catch((error) => { if (!controller.signal.aborted) setConfigError(errorText(error)); });
     return () => controller.abort();
-  }, [user?.id]);
+  }, [authReady, user?.id, configurationAttempt]);
+
+  const retryConfiguration = useCallback(() => {
+    setConfiguration(null);
+    setPublicPlans(null);
+    setConfigError("");
+    setConfigurationAttempt((attempt) => attempt + 1);
+  }, []);
+
+  const clearBillingReturn = useCallback(() => {
+    const url = new URL(window.location.href);
+    for (const key of ["billing", "reference", "session_id"]) url.searchParams.delete(key);
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    setBillingReturn(null);
+  }, []);
+
+  const updateBillingUser = useCallback((profile: User) => {
+    profileRequest.current?.abort();
+    setUser((current) => current?.id === profile.id ? profile : current);
+  }, []);
 
   const navigate = useCallback((view: View, id?: string) => {
     const hash = `#${view}${id ? `/${id}` : ""}`;
@@ -125,6 +150,7 @@ export default function Home() {
     try {
       await post<void>("/auth/session/logout", {});
       clearSession();
+      clearBillingReturn();
       setBanner("");
       navigate("overview");
     } catch (error) { setBanner(errorText(error)); }
@@ -175,7 +201,7 @@ export default function Home() {
             !authReady ? <Loading text="Checking your session" /> :
             !user && view !== "plans" ? <section className="panel gate"><span className="tool-icon green"><LockKeyhole size={24} /></span><h1>{viewNames[view]}</h1><p>Sign in to run assessments and keep your reports together.</p><button className="button primary" onClick={() => setAuthMode("login")}>Sign in <ArrowRight size={16} /></button><button className="button quiet" onClick={() => setAuthMode("register")}>Create account</button></section> :
             tool && user ? <ScanForm key={`${user.id}-${tool.view}`} tool={tool} user={user} configuration={configuration} onSubmit={submitted} openPlans={() => navigate("plans")} /> :
-            view === "plans" ? <Plans key={user?.id ?? "guest"} user={user} configuration={configuration} configError={configError} signUp={() => setAuthMode("register")} /> :
+            view === "plans" ? <Plans key={user?.id ?? "guest"} user={user} configuration={configuration} publicPlans={publicPlans} configError={configError} retryConfiguration={retryConfiguration} term={billingTerm} changeTerm={setBillingTerm} signIn={() => setAuthMode("login")} signUp={() => setAuthMode("register")} returnInfo={billingReturn} clearReturn={clearBillingReturn} updateUser={updateBillingUser} /> :
             location.id ? <AssessmentView key={`${user?.id}-${location.id}`} id={location.id} back={() => navigate("history")} /> :
             <HistoryView key={user?.id} open={(id) => navigate("history", id)} start={() => navigate("project")} />}
         </main>
@@ -411,37 +437,6 @@ function AssessmentView({ id, back }: { id: string; back: () => void }) {
       {(assessment.status === "pending" || assessment.status === "processing") && <div className="panel scan-progress"><LoaderCircle className="spin" size={29}/><h2>{assessment.status === "pending" ? "Assessment queued" : "Running checks"}</h2><p>You can leave this page and return from assessment history.</p><progress aria-label="Assessment progress" value={assessment.progress} max={100}/><strong>{assessment.progress}%</strong></div>}
       {assessment.results && <Report result={assessment.results}/>}
     </>}
-  </>;
-}
-
-function Plans({ user, configuration, configError, signUp }: { user: User | null; configuration: Configuration | null; configError: string; signUp: () => void }) {
-  const [term, setTerm] = useState<"monthly" | "yearly">("monthly");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function purchase(portal = false) {
-    if (!user) { signUp(); return; }
-    setBusy(true); setError("");
-    try {
-      const result = await post<{ url: string }>(portal ? "/billing/portal" : `/billing/checkout?term=${term}`, {});
-      const destination = new URL(result.url);
-      const expectedHost = portal ? "billing.stripe.com" : "checkout.stripe.com";
-      if (destination.protocol !== "https:" || destination.hostname !== expectedHost || destination.username || destination.password || destination.port) {
-        throw new Error("Stripe returned an unexpected billing address. Please try again.");
-      }
-      window.location.assign(destination.href);
-    } catch (failure) { setError(errorText(failure)); setBusy(false); }
-  }
-  return <><SectionHeading title="Plans & billing">Manage your scan allowance and access to premium checks.</SectionHeading>
-    <div className="tabs billing-tabs" role="group" aria-label="Billing frequency"><button type="button" aria-pressed={term === "monthly"} className={term === "monthly" ? "selected" : ""} onClick={() => setTerm("monthly")}>Monthly</button><button type="button" aria-pressed={term === "yearly"} className={term === "yearly" ? "selected" : ""} onClick={() => setTerm("yearly")}>Yearly</button></div>
-    {(error || configError) && <ErrorNote message={error || configError}/>}
-    {user && configuration && !configuration.billing_enabled && <div className="notice">Checkout is unavailable on this deployment. Free assessments are available.</div>}
-    <div className="plans-grid">
-      <section className="panel plan"><h2>Free</h2><div className="price">$0</div><ul><li><CircleCheck/> 10 assessments per 30 days</li><li><CircleCheck/> ZIP, GitHub, and website checks</li><li><CircleCheck/> Phishing URL analysis</li><li><CircleCheck/> Assessment history and PDF reports</li></ul>{user ? <p>{user.subscription_tier === "free" ? "Current plan" : "Free plan"}</p> : <button className="button secondary" onClick={signUp}>Create a free account</button>}</section>
-      <section className="panel plan pro-plan"><h2>Pro</h2><div className="price">{term === "monthly" ? "$5.99" : "$13.90"}<span> / {term === "monthly" ? "month" : "year"}</span></div><ul><li><CircleCheck/> 100 assessments per 30 days</li><li><CircleCheck/> All Free plan features</li><li><CircleCheck/> Website cookie attribute checks</li><li><CircleCheck/> Subscription management through Stripe</li></ul>
-        <button className="button primary" type="button" disabled={busy || (!!user && !configuration?.billing_enabled)} onClick={() => void purchase(!!user?.billing_customer && user.subscription_tier === "pro")}>{busy ? "Opening Stripe…" : user?.subscription_tier === "pro" ? "Manage billing" : "Upgrade to Pro"} <ArrowRight size={17}/></button>
-        {user?.billing_customer && user.subscription_tier === "free" && <button type="button" className="text-button" disabled={busy || !configuration?.billing_enabled} onClick={() => void purchase(true)}>Manage existing billing</button>}
-      </section>
-    </div>
   </>;
 }
 

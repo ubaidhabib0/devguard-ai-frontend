@@ -63,7 +63,39 @@ export interface Results {
   cookies?: { name: string; attributes: string[]; missing: string[] }[];
 }
 export type Overview = Record<Status | "total", number> & { recent: Assessment[] };
-export interface Configuration { billing_enabled: boolean; reputation_enabled: boolean }
+export type BillingTerm = "monthly" | "yearly";
+export type BillingProvider = "stripe" | "safepay" | "unconfigured";
+export interface BillingPlan {
+  unit_amount: number;
+  currency: string;
+  interval: "month" | "year";
+  enabled: boolean;
+}
+export interface BillingCatalog {
+  provider: BillingProvider;
+  provider_name: string;
+  mode: "test" | "live" | "unconfigured";
+  plans: Record<BillingTerm, BillingPlan>;
+}
+export interface Configuration extends BillingCatalog {
+  billing_enabled: boolean;
+  reputation_enabled: boolean;
+  checkout_enabled: boolean;
+  portal_enabled: boolean;
+  cancel_enabled: boolean;
+}
+export interface BillingStatus {
+  verified: boolean;
+  user: User;
+  reference: string | null;
+  subscription_status: string;
+  cancel_at_period_end: boolean;
+  cancellation_pending: boolean;
+  can_cancel: boolean;
+  current_period_end: string | null;
+  checkout_status: "open" | "complete" | "expired" | null;
+  payment_status: "paid" | "unpaid" | "no_payment_required" | null;
+}
 export const SESSION_EXPIRED_EVENT = "devguard:session-expired";
 
 type ApiOptions = RequestInit & { timeoutMs?: number };
