@@ -191,3 +191,90 @@ test("a non-JSON proxy response gives a recoverable sign-in error", async ({ pag
   await expect(dialog.getByText("DevGuard returned an invalid response. Please try again.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
 });
+
+
+test("Shield origin assessment requires opt-in, separates reputation consent, and never silently falls back", async ({ page }) => {
+  const submissions: { path: string; body: unknown }[] = [];
+  let allowShield = false;
+  const result = {
+    ...assessment, id: "shield-origin-test", source_type: "phishing",
+    project_name: "example.org", source_reference: "https://example.org",
+    results: {
+      engine: "Shield phishing rules v1", origin: "https://example.org", host: "example.org",
+      verdict: "No warning signs detected", findings: [],
+      reputation: { status: "skipped", threat_types: [] },
+      notes: ["A heuristic result does not establish safety."],
+    },
+  };
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) return json(route, alice);
+    if (path.endsWith("/billing/configuration")) return json(route, configuration);
+    if (path.endsWith("/assessments/phishing/shield/configuration")) return json(route, { configured: true, mode: "origin_only" });
+    if (path.endsWith("/assessments/phishing") || path.endsWith("/assessments/phishing/shield")) {
+      submissions.push({ path, body: route.request().postDataJSON() });
+      if (path.endsWith("/shield") && allowShield) return json(route, result, 202);
+      return json(route, { detail: path.endsWith("/shield") ? "Shield temporarily unavailable" : "Existing check unavailable in fixture" }, 503);
+    }
+    if (path.endsWith("/assessments/shield-origin-test")) return json(route, result);
+    return json(route, overview);
+  });
+  await page.goto("/#phishing");
+  const useShield = page.getByRole("checkbox", { name: /Use Shield AI/ });
+  const reputation = page.getByRole("checkbox", { name: /Allow external origin reputation lookup/ });
+  const url = "https://example.org/private?token=synthetic";
+  await expect(useShield).toBeVisible();
+  await expect(useShield).not.toBeChecked();
+  await page.getByLabel("Website URL").fill(url);
+  await page.getByRole("button", { name: "Check URL", exact: true }).click();
+  await expect(page.getByText("Existing check unavailable in fixture")).toBeVisible();
+  expect(submissions).toEqual([{ path: "/api/v1/assessments/phishing", body: { url, reputation: false } }]);
+
+  await useShield.check();
+  await expect(reputation).not.toBeChecked();
+  await page.getByRole("button", { name: "Check URL", exact: true }).click();
+  await expect(page.getByText("Shield temporarily unavailable")).toBeVisible();
+  expect(submissions).toHaveLength(2);
+  expect(submissions[1]).toEqual({
+    path: "/api/v1/assessments/phishing/shield",
+    body: { url, assessment_consent: true, reputation_consent: false },
+  });
+
+  await reputation.check();
+  await useShield.uncheck();
+  await useShield.check();
+  await expect(reputation).not.toBeChecked();
+  await reputation.check();
+  allowShield = true;
+  await page.getByRole("button", { name: "Check URL", exact: true }).click();
+  await expect(page.getByText("Shield AI · Origin-only assessment")).toBeVisible();
+  await expect(page.getByText(/Full URL reputation has not been assessed/)).toBeVisible();
+  expect(submissions).toHaveLength(3);
+  expect(submissions[2]).toEqual({
+    path: "/api/v1/assessments/phishing/shield",
+    body: { url, assessment_consent: true, reputation_consent: true },
+  });
+  await expect(page.getByText(/token=synthetic/)).toHaveCount(0);
+});
+
+test("an unconfigured Shield integration preserves legacy phishing submissions", async ({ page }) => {
+  const submissions: unknown[] = [];
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) return json(route, alice);
+    if (path.endsWith("/billing/configuration")) return json(route, configuration);
+    if (path.endsWith("/assessments/phishing/shield/configuration")) return json(route, { configured: false, mode: "origin_only" });
+    if (path.endsWith("/assessments/phishing")) {
+      submissions.push(route.request().postDataJSON());
+      return json(route, { detail: "Legacy fixture response" }, 503);
+    }
+    return json(route, overview);
+  });
+  await page.goto("/#phishing");
+  await expect(page.getByLabel("Website URL")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Use Shield AI/ })).toHaveCount(0);
+  await page.getByLabel("Website URL").fill("https://example.org");
+  await page.getByRole("button", { name: "Check URL", exact: true }).click();
+  await expect(page.getByText("Legacy fixture response")).toBeVisible();
+  expect(submissions).toEqual([{ url: "https://example.org", reputation: false }]);
+});
