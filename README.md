@@ -1,5 +1,7 @@
 # DevGuard AI frontend
 
+**Live application:** [Open DevGuard AI](https://devguard-ai-frontend-seven.vercel.app/)
+
 The Next.js 16 dashboard hosts registration, assessments, history, and reports. Deploy this repository to a host that runs Next.js request rewrites. The browser sends API requests to its own origin, and Next.js forwards them to the FastAPI service.
 
 | Setting | Value |
