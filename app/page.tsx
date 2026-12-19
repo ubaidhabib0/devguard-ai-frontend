@@ -306,10 +306,22 @@ function ScanForm({ tool, user, configuration, onSubmit, openPlans }: { tool: ty
   const [url, setUrl] = useState("");
   const [authorized, setAuthorized] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [shieldConfigured, setShieldConfigured] = useState(false);
+  const [shieldConsent, setShieldConsent] = useState(false);
+  const [shieldReputation, setShieldReputation] = useState(false);
   const [checks, setChecks] = useState(["transport", "redirects", "headers"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { view, icon: Icon, color, label, description } = tool;
+
+  useEffect(() => {
+    if (view !== "phishing") return;
+    const controller = new AbortController();
+    api<{ configured: boolean; mode: string }>("/assessments/phishing/shield/configuration", { signal: controller.signal })
+      .then((value) => { if (!controller.signal.aborted) setShieldConfigured(value.configured === true && value.mode === "origin_only"); })
+      .catch(() => { if (!controller.signal.aborted) setShieldConfigured(false); });
+    return () => controller.abort();
+  }, [view]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -325,6 +337,11 @@ function ScanForm({ tool, user, configuration, onSubmit, openPlans }: { tool: ty
       } else if (view === "website") {
         if (!checks.length) throw new Error("Select at least one website check.");
         next = await post<Assessment>("/assessments/website", { url, authorized, checks });
+      } else if (shieldConsent) {
+        if (!shieldConfigured) throw new Error("Shield origin assessment is unavailable. Choose the existing DevGuard check or try again later.");
+        next = await post<Assessment>("/assessments/phishing/shield", {
+          url, assessment_consent: true, reputation_consent: shieldReputation,
+        });
       } else {
         next = await post<Assessment>("/assessments/phishing", { url, reputation: consent });
       }
@@ -354,7 +371,15 @@ function ScanForm({ tool, user, configuration, onSubmit, openPlans }: { tool: ty
             <fieldset><legend>Checks to run</legend><div className="check-list">{options.map(([key, title, detail]) => <label key={key} className="check-line"><input type="checkbox" checked={checks.includes(key)} disabled={key === "cookies" && user.subscription_tier !== "pro"} onChange={(event) => setChecks(event.target.checked ? [...checks, key] : checks.filter((value) => value !== key))}/><span><strong>{title} {key === "cookies" && <button type="button" className="text-button" onClick={openPlans}>Pro</button>}</strong><small>{detail}</small></span></label>)}</div></fieldset>
             <label className="check-line authorization"><input type="checkbox" checked={authorized} onChange={(event) => setAuthorized(event.target.checked)} required/><span>I own this website or have permission to assess it.</span></label>
           </>}
-          {view === "phishing" && <label className="check-line"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={!configuration?.reputation_enabled}/><span><strong>Check Google Web Risk</strong><small>{configuration?.reputation_enabled ? "Sends the submitted URL to Google for a phishing reputation lookup." : "Reputation lookup is currently unavailable. URL pattern checks are available."}</small></span></label>}
+          {view === "phishing" && <>
+            {shieldConfigured && <label className="check-line"><input type="checkbox" checked={shieldConsent}
+              disabled={busy} onChange={(event) => { setShieldConsent(event.target.checked); setShieldReputation(false); setConsent(false); }}/>
+              <span><strong>Use Shield AI (origin only)</strong><small>I consent to send the URL scheme, hostname and port to Shield AI for screening. Private paths, queries and fragments are not forwarded to Shield. URLs containing embedded credentials are rejected. This does not assess the full URL.</small></span></label>}
+            {shieldConsent ? <label className="check-line"><input type="checkbox" checked={shieldReputation}
+              disabled={busy || !shieldConfigured} onChange={(event) => setShieldReputation(event.target.checked)}/>
+              <span><strong>Allow external origin reputation lookup</strong><small>If configured at Shield, the origin may be sent to Google Web Risk. The original full URL is not sent.</small></span></label> :
+              <label className="check-line"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={busy || !configuration?.reputation_enabled}/><span><strong>Check Google Web Risk</strong><small>{configuration?.reputation_enabled ? "Sends the submitted URL to Google for a phishing reputation lookup." : "Reputation lookup is currently unavailable. URL pattern checks are available."}</small></span></label>}
+          </>}
           {view === "project" && <p className="form-note">Dependency lookups send package names and versions to OSV and public package registries. Your source code is not sent to those services.</p>}
           {error && <ErrorNote message={error}/>}
           <button className="button primary form-submit" disabled={busy} type="submit">{busy ? <LoaderCircle className="spin" size={18}/> : <ScanLine size={18}/>} {busy ? "Submitting…" : view === "phishing" ? "Check URL" : "Run assessment"}</button>

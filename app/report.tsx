@@ -30,15 +30,16 @@ export function Report({ result }: { result: Results }) {
   const intel = result.dependency_intelligence;
   const functionData = result.functionality;
   const verdictDanger = result.verdict === "Known phishing listing" || result.verdict === "Suspicious indicators";
+  const shieldOrigin = result.engine === "Shield phishing rules v1";
   const reputationStatus = {
-    matched: "Google Web Risk lists this URL for social engineering.",
-    no_match: "Google Web Risk returned no listing for this URL.",
+    matched: shieldOrigin ? "Google Web Risk lists this origin for social engineering." : "Google Web Risk lists this URL for social engineering.",
+    no_match: shieldOrigin ? "Google Web Risk returned no listing for this origin." : "Google Web Risk returned no listing for this URL.",
     unconfigured: "Google Web Risk is unavailable on this deployment.",
     unavailable: "Google Web Risk could not be reached during the assessment.",
     skipped: "No reputation lookup was performed.",
   }[result.reputation?.status ?? "skipped"];
   return <div className="report-stack">
-    {result.verdict && <div className={`panel verdict ${verdictDanger ? "warning-verdict" : ""}`}><span className={`tool-icon wide ${verdictDanger ? "amber" : "green"}`}>{verdictDanger ? <ShieldAlert size={27}/> : <Fingerprint size={27}/>}</span><div><h2>{result.verdict}</h2><p>{reputationStatus} {result.host && <>Host inspected <strong>{result.host}</strong>.</>}</p></div></div>}
+    {result.verdict && <div className={`panel verdict ${verdictDanger ? "warning-verdict" : ""}`}><span className={`tool-icon wide ${verdictDanger ? "amber" : "green"}`}>{verdictDanger ? <ShieldAlert size={27}/> : <Fingerprint size={27}/>}</span><div><h2>{result.verdict}</h2>{shieldOrigin && <p><strong>Shield AI · Origin-only assessment</strong>{result.origin && <> · {result.origin}</>}. Full URL reputation has not been assessed.</p>}<p>{reputationStatus} {result.host && <>Host inspected <strong>{result.host}</strong>.</>}</p></div></div>}
     {result.files !== undefined && <div className="panel report-metrics"><div>{result.score !== null && result.score !== undefined ? <><strong>{result.score}<small>/100</small></strong><span>Assessment score</span></> : <span>Score unavailable for this project</span>}</div><div><strong>{result.files}</strong><span>Files inspected</span></div><div><strong>{result.dependency_count}</strong><span>Dependency records</span></div><div><strong>{result.findings_total ?? result.findings.length}</strong><span>Findings</span></div></div>}
     {result.final_status !== undefined && <div className="panel verdict"><span className="tool-icon wide blue"><ShieldCheck size={27}/></span><div><h2>HTTP {result.final_status}</h2><p>Final HEAD response{result.checks?.length ? ` · Checks selected: ${result.checks.join(", ")}` : ""}</p></div></div>}
     {result.findings_total !== undefined && result.findings_total > result.findings.length && <div className="notice"><CircleHelp size={17}/> Showing {result.findings.length} of {result.findings_total} findings, ordered by severity.</div>}

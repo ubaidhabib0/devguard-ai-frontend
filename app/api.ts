@@ -35,6 +35,8 @@ export interface Finding {
 export interface Results {
   findings: Finding[];
   notes: string[];
+  engine?: string;
+  origin?: string;
   verdict?: string;
   host?: string;
   reputation?: { status: string; threat_types: string[] };
