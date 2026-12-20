@@ -21,7 +21,7 @@ flutter run -d <device-id>
 On Windows, use Git Bash with Python and Flutter on PATH. The bootstrap copies
 only native runner templates from the pinned SDK and enables Android/macOS
 network access and macOS user-selected file access. Use `flutter devices` to list targets. Once runners exist, use
-`flutter pub get` instead of rerunning bootstrap.
+`flutter pub get --enforce-lockfile` instead of rerunning bootstrap.
 
 ## Functional scope
 - Responsive dashboard, account registration/sign-in, quota and recent scans.
@@ -42,7 +42,7 @@ enabled server-side, the app uses the existing DevGuard phishing endpoint.
 Provider lookups remain opt-in and the UI never claims a URL is guaranteed safe.
 
 CI builds unsigned/development packages. Physical testing, native Apple
-integration smoke, store signing, native file picker and PDF-save device tests, mobile store billing policy, account deletion, accessibility review, lockfile verification, and live end-to-end
+integration smoke, store signing, native file picker and PDF-save device tests, mobile store billing policy, account deletion, accessibility review, locked-build verification, and live end-to-end
 testing are remaining release gates. iOS unsigned build is not installable on
 an ordinary iPhone. No paid service or signing account is required for the
 current CI builds.

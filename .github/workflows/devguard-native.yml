@@ -31,10 +31,7 @@ jobs:
         working-directory: mobile
         shell: bash
         run: |
-          flutter pub get
-          echo DEVGUARD_LOCK_BEGIN
-          cat pubspec.lock
-          echo DEVGUARD_LOCK_END
+          flutter pub get --enforce-lockfile
           flutter analyze
           flutter test
   flutter:

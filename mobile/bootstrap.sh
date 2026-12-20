@@ -13,4 +13,4 @@ for platform in android ios windows macos linux; do
 done
 if [[ -f "$tmp/.metadata" ]]; then cp "$tmp/.metadata" .; fi
 python configure_platforms.py
-flutter pub get
+flutter pub get --enforce-lockfile

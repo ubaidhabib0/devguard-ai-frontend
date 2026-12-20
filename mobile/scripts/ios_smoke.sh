@@ -49,7 +49,7 @@ cd mobile
 # A device release build was already archived above. Isolate its
 # build products from the simulator debug build.
 flutter clean
-flutter pub get
+flutter pub get --enforce-lockfile
 # Retry only a pre-test VM connection failure, never an assertion
 # failure. A successful retry must execute the identical Dart test.
 python3 - "$device" "$diagnostics" <<'PY'
