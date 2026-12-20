@@ -189,6 +189,22 @@ class DevGuardApi {
     });
   }
 
+  Future<void> revokeAllSessions() async {
+    try {
+      await _request('POST', '/auth/native/logout-all', authenticated: true);
+    } on ApiFailure catch (error) {
+      if (error.status == 401 && !signedIn) return;
+      if (error.status == 404 || error.status == 405) {
+        throw const ApiFailure(503, 'All-device sign-out is not enabled on this server yet. You may still sign out locally.');
+      }
+      rethrow;
+    }
+    clearSession();
+  }
+
+  Future<Json> billingConfiguration() => _request('GET', '/billing/configuration', authenticated: true);
+  Future<Json> billingHistory() => _request('GET', '/billing/history', authenticated: true);
+
   Future<Json> profile() => _request('GET', '/auth/me', authenticated: true);
   Future<Json> overview() => _request('GET', '/assessments/overview', authenticated: true);
   Future<Json> history({int offset = 0, String? kind, String? status}) {

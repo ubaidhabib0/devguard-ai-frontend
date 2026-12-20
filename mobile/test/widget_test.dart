@@ -14,6 +14,7 @@ class FixtureApi extends DevGuardApi {
   bool active = false;
   String? requestedStatus;
   int uploads = 0;
+  int revocations = 0;
   static const reportId = '12345678-1234-1234-1234-123456789abc';
 
   @override
@@ -41,6 +42,21 @@ class FixtureApi extends DevGuardApi {
     'total': 1, 'completed': 1, 'pending': 0, 'processing': 0,
     'failed': 0, 'recent': [],
   };
+
+  @override
+  Future<Json> billingConfiguration() async => {'provider': 'safepay', 'provider_name': 'Safepay',
+    'mode': 'test', 'billing_enabled': true};
+
+  @override
+  Future<Json> billingHistory() async => {'payments': [
+    {'paid_at': '2026-12-01T00:00:00Z', 'currency': 'usd', 'unit_amount': 499},
+  ]};
+
+  @override
+  Future<void> revokeAllSessions() async {
+    revocations++;
+    clearSession();
+  }
 
   @override
   Future<Json> history({int offset = 0, String? kind, String? status}) async {
@@ -96,7 +112,7 @@ Future<void> finishFrames(WidgetTester tester) async {
 }
 
 void main() {
-  for (final size in [const Size(390, 844), const Size(1280, 800)]) {
+  for (final size in [const Size(320, 640), const Size(390, 844), const Size(1280, 800)]) {
     testWidgets('responsive authentication and dashboard at ${size.width}', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -163,6 +179,26 @@ void main() {
       await finishFrames(tester);
       expect(api.uploads, 1);
       expect(find.byKey(const Key('export-pdf')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(size.width >= 900 ? find.widgetWithText(ListTile, 'Account') : find.widgetWithText(NavigationDestination, 'Account'));
+      await finishFrames(tester);
+      expect(find.text('Sandbox payments only — no live charges.'), findsOneWidget);
+      expect(find.text('USD 4.99'), findsOneWidget);
+      expect(find.text('Open billing workspace'), findsNothing);
+      final revoke = find.byKey(const Key('revoke-all'));
+      await tester.ensureVisible(revoke);
+      await tester.tap(revoke);
+      await finishFrames(tester);
+      await tester.tap(find.text('Cancel'));
+      await finishFrames(tester);
+      expect(api.revocations, 0);
+      await tester.ensureVisible(revoke);
+      await tester.tap(revoke);
+      await finishFrames(tester);
+      await tester.tap(find.byKey(const Key('confirm-revoke')));
+      await finishFrames(tester);
+      expect(api.revocations, 1);
+      expect(find.text('Welcome back'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

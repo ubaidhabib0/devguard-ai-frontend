@@ -30,7 +30,13 @@ jobs:
       - name: Analyze and test before native compilation
         working-directory: mobile
         shell: bash
-        run: flutter pub get && flutter analyze && flutter test
+        run: |
+          flutter pub get
+          echo DEVGUARD_LOCK_BEGIN
+          cat pubspec.lock
+          echo DEVGUARD_LOCK_END
+          flutter analyze
+          flutter test
   flutter:
     needs: validate
     strategy:
@@ -43,7 +49,7 @@ jobs:
           - {os: macos-latest, target: macos}
           - {os: macos-15, target: ios}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -57,7 +63,7 @@ jobs:
           python-version: "3.12"
       - name: Install Linux build dependencies
         if: matrix.target == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb
       - name: Generate platform runners
         shell: bash
         run: cd mobile && bash bootstrap.sh
@@ -69,45 +75,60 @@ jobs:
         shell: bash
         working-directory: mobile
         run: |
-          if [[ "${{ matrix.target }}" == "ios" ]]; then
-            flutter build ios --release --no-codesign
-          else
-            flutter build "${{ matrix.target }}" --release
-          fi
-      - name: Archive Android development APK
+          case "${{ matrix.target }}" in
+            ios) flutter build ios --release --no-codesign ;;
+            apk) flutter build apk --release ;;
+            *) flutter build "${{ matrix.target }}" --release --dart-define=DEVGUARD_DIRECT_DESKTOP_BILLING=true ;;
+          esac
+      - name: Verify Android package signature
         if: matrix.target == 'apk'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: devguard-android-development
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-      - name: Archive Linux application
-        if: matrix.target == 'linux'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: devguard-linux-development
-          path: mobile/build/linux/x64/release/bundle/
-          if-no-files-found: error
-      - name: Archive Windows application
-        if: matrix.target == 'windows'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: devguard-windows-development
-          path: mobile/build/windows/x64/runner/Release/
-          if-no-files-found: error
-      - name: Package Apple builds preserving permissions
-        if: matrix.target == 'macos' || matrix.target == 'ios'
         shell: bash
         run: |
-          if [[ "${{ matrix.target }}" == "ios" ]]; then
-            ditto -c -k --sequesterRsrc --keepParent mobile/build/ios/iphoneos/Runner.app apple-development.zip
-          else
-            ditto -c -k --sequesterRsrc --keepParent mobile/build/macos/Build/Products/Release/ubix_devguard_ai.app apple-development.zip
-          fi
-      - name: Archive Apple build (iOS unsigned)
-        if: matrix.target == 'macos' || matrix.target == 'ios'
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$signer"
+          "$signer" verify --verbose mobile/build/app/outputs/flutter-apk/app-release.apk
+      - name: Package development build and SHA-256 checksum
+        shell: bash
+        run: python mobile/scripts/package_candidate.py "${{ matrix.target }}"
+      - name: Archive development candidate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: devguard-${{ matrix.target }}-development
-          path: apple-development.zip
+          path: mobile/dist/
           if-no-files-found: error
+      - name: Native Linux integration test
+        if: matrix.target == 'linux'
+        timeout-minutes: 15
+        working-directory: mobile
+        run: xvfb-run -a flutter test --reporter expanded integration_test/native_smoke_test.dart -d linux
+      - name: Native Windows integration test
+        if: matrix.target == 'windows'
+        timeout-minutes: 15
+        shell: bash
+        working-directory: mobile
+        run: flutter test --reporter expanded integration_test/native_smoke_test.dart -d windows
+      - name: Native macOS integration test
+        if: matrix.target == 'macos'
+        timeout-minutes: 15
+        shell: bash
+        working-directory: mobile
+        run: flutter test --reporter expanded integration_test/native_smoke_test.dart -d macos
+      - name: Native Android emulator integration test
+        if: matrix.target == 'apk'
+        timeout-minutes: 25
+        shell: bash
+        run: bash mobile/scripts/android_smoke.sh
+      - name: Native iOS simulator integration test
+        if: matrix.target == 'ios'
+        timeout-minutes: 45
+        shell: bash
+        run: bash mobile/scripts/ios_smoke.sh
+      - name: Upload emulator diagnostics on failure
+        if: failure() && (matrix.target == 'apk' || matrix.target == 'ios')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: devguard-${{ matrix.target }}-diagnostics
+          path: |
+            ${{ runner.temp }}/devguard-emulator.log
+            ${{ runner.temp }}/devguard-ios-diagnostics/
+          if-no-files-found: ignore

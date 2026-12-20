@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:io' show Platform;
 
 // The pinned Flutter SDK still supports the Material compatibility entrypoint.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'files.dart';
@@ -18,6 +20,9 @@ const muted = Color(0xff9eb1c7);
 const ink = Color(0xffe9f1fc);
 const orange = Color(0xffffbf76);
 const coral = Color(0xffff8f9e);
+const directDesktopBilling = bool.fromEnvironment('DEVGUARD_DIRECT_DESKTOP_BILLING');
+bool get showDesktopBilling => directDesktopBilling && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+final billingPage = Uri.parse('https://devguard-ai-frontend-seven.vercel.app/#plans');
 
 void main() => runApp(DevGuardApp());
 
@@ -119,6 +124,9 @@ class Workspace extends StatefulWidget {
 class _WorkspaceState extends State<Workspace> {
   Json? profile;
   Json? summary;
+  Json? billing;
+  List<Json> payments = [];
+  String? billingError;
   List<Json> reports = [];
   bool hasMore = false;
   bool loading = false;
@@ -162,10 +170,74 @@ class _WorkspaceState extends State<Workspace> {
     sessionEpoch++;
     setState(() {
       profile = null; summary = null; reports = []; loading = false;
+      billing = null; billingError = null; payments = [];
       selected = null; message = null; warning = false; authorized = false;
       reputation = false; section = 0; filter = null; statusFilter = null; kind = 'github'; hasMore = false;
       archive = null; archiveConsent = false;
     });
+  }
+
+  Future<void> revokeAll() async {
+    if (loading || profile == null) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Sign out all devices?'),
+      content: const Text('This revokes every DevGuard session on this account, including web and Shield sessions. You will need to sign in again.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(key: const Key('confirm-revoke'), onPressed: () => Navigator.pop(context, true), child: const Text('Sign out all')),
+      ],
+    ));
+    if (!mounted || confirmed != true || loading || profile == null) return;
+    final epoch = sessionEpoch;
+    setState(() { loading = true; message = null; });
+    try {
+      await api.revokeAllSessions();
+      if (mounted && epoch == sessionEpoch) signOut();
+    } catch (error) {
+      if (mounted && epoch == sessionEpoch) fail(error);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
+  Future<void> openBillingPage() async {
+    if (!showDesktopBilling || loading) return;
+    try {
+      final opened = await launchUrl(billingPage, mode: LaunchMode.externalApplication);
+      if (!opened) throw const ApiFailure(0, 'Could not open the DevGuard web workspace.');
+    } catch (_) {
+      if (mounted && profile != null) {
+        setState(() { warning = true; message = 'Could not open the DevGuard web workspace.'; });
+      }
+    }
+  }
+
+  Future<void> refreshAccount() async {
+    if (loading || profile == null) return;
+    final epoch = sessionEpoch;
+    setState(() { loading = true; message = null; billingError = null; billing = null; payments = []; });
+    try {
+      final current = await api.profile();
+      if (!mounted || epoch != sessionEpoch) return;
+      setState(() => profile = current);
+      final config = await api.billingConfiguration();
+      if (!mounted || epoch != sessionEpoch) return;
+      setState(() => billing = config);
+      if (string(config, 'provider') == 'safepay') {
+        final history = await api.billingHistory();
+        if (mounted && epoch == sessionEpoch) setState(() => payments = objects(history['payments']));
+      }
+    } catch (error) {
+      if (mounted && epoch == sessionEpoch) {
+        if (error is ApiFailure && error.status == 401 && !api.signedIn) {
+          signOut();
+        } else {
+          setState(() => billingError = 'Billing information could not be refreshed. Please try again.');
+        }
+      }
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
   }
 
   void fail(Object error) {
@@ -325,18 +397,19 @@ class _WorkspaceState extends State<Workspace> {
       if (index != 1) { archive = null; archiveConsent = false; }
     });
     if (index == 0 || index == 2) refresh();
+    if (index == 3) refreshAccount();
   }
 
   @override
   Widget build(BuildContext context) {
     if (profile == null) return LoginScreen(api: api, onLogin: onLogin);
     return LayoutBuilder(builder: (context, constraints) {
-      final desktop = constraints.maxWidth >= 900;
+      final desktop = constraints.maxWidth >= 900 && constraints.maxHeight >= 500;
       return Scaffold(
         appBar: desktop ? null : AppBar(
           backgroundColor: navy, titleSpacing: 16,
           title: const Brand(), actions: [
-            IconButton(onPressed: loading ? null : () => refresh(), tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
+            IconButton(onPressed: loading ? null : () => section == 3 ? refreshAccount() : refresh(), tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
           ],
         ),
         bottomNavigationBar: desktop ? null : NavigationBar(
@@ -418,7 +491,7 @@ class _WorkspaceState extends State<Workspace> {
       const Icon(Icons.cloud_outlined, color: mint, size: 18),
       const SizedBox(width: 6), const Text('DevGuard workspace', style: TextStyle(color: muted)),
       const SizedBox(width: 12),
-      IconButton(onPressed: loading ? null : () => refresh(), tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
+      IconButton(onPressed: loading ? null : () => section == 3 ? refreshAccount() : refresh(), tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
     ]),
   );
 
@@ -731,6 +804,21 @@ class _WorkspaceState extends State<Workspace> {
     ]));
   }
 
+  String displayDate(String value) {
+    final date = DateTime.tryParse(value);
+    if (date == null) return 'Not available';
+    final local = date.toLocal();
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+
+  String paymentAmount(Json entry) {
+    final currency = string(entry, 'currency').toUpperCase();
+    final amount = entry['unit_amount'];
+    // The existing Safepay catalog and history use USD minor units.
+    if (currency != 'USD' || amount is! int || amount < 0) return 'Amount unavailable';
+    return 'USD ${(amount / 100).toStringAsFixed(2)}';
+  }
+
   Widget account() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     heading('Account', 'Your DevGuard identity and subscription information.'),
     Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -740,13 +828,58 @@ class _WorkspaceState extends State<Workspace> {
       Text(string(profile!, 'email'), style: const TextStyle(color: muted)),
       const SizedBox(height: 18),
       const Divider(), const SizedBox(height: 8),
-      Text('Plan: ${string(profile!, 'subscription_tier', 'free').toUpperCase()}'),
+      Text('Plan: ${string(profile!, 'subscription_tier', 'free').toUpperCase()}', style: const TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
-      const Text('Manage subscriptions in the existing DevGuard web application. Native billing is not yet available.', style: TextStyle(color: muted)),
+      Text('Assessment allowance: ${integer(profile!, 'scans_used')} / ${integer(profile!, 'scan_limit')}'),
+      Text('Allowance resets: ${displayDate(string(profile!, 'quota_resets_at'))}', style: const TextStyle(color: muted)),
+      if (string(profile!, 'pro_until').isNotEmpty)
+        Text('Pro access through: ${displayDate(string(profile!, 'pro_until'))}', style: const TextStyle(color: muted)),
+    ])),
+    const SizedBox(height: 18),
+    Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Billing & subscription', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 10),
+      if (billingError != null) Text(billingError!, style: const TextStyle(color: orange))
+      else if (billing == null) Text(loading ? 'Loading subscription information…' : 'Billing information unavailable.', style: const TextStyle(color: muted))
+      else ...[
+        Text('Provider: ${string(billing!, 'provider_name', 'Payments')}'),
+        Text(switch (string(billing!, 'mode')) {
+          'test' => 'Sandbox payments only — no live charges.',
+          'live' => billing!['billing_enabled'] == true ? 'Live billing configured.' : 'Live checkout unavailable.',
+          _ => 'Billing has not been configured.',
+        }, style: const TextStyle(color: muted)),
+        if (string(billing!, 'provider') == 'safepay' && billingError == null) ...[
+          const SizedBox(height: 14),
+          const Text('Recent recorded payments', style: TextStyle(fontWeight: FontWeight.w700)),
+          if (payments.isEmpty) Text(loading ? 'Loading payments…' : 'No recorded payments.', style: const TextStyle(color: muted)),
+          for (final payment in payments) ...[
+            const Divider(),
+            Row(children: [
+              Expanded(child: Text(displayDate(string(payment, 'paid_at')), style: const TextStyle(color: muted))),
+              Text(paymentAmount(payment), style: const TextStyle(fontWeight: FontWeight.w700)),
+            ]),
+          ],
+        ],
+      ],
+      const SizedBox(height: 12),
+      if (showDesktopBilling) ...[
+        const Text('Manage your account in the official web workspace. The browser requires its own sign-in.', style: TextStyle(color: muted)),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(onPressed: loading ? null : openBillingPage, icon: const Icon(Icons.open_in_new), label: const Text('Open billing workspace')),
+      ] else const Text('This mobile or store build displays subscription information only. Purchases are not available in the app.', style: TextStyle(color: muted)),
+      TextButton.icon(onPressed: loading ? null : refreshAccount, icon: const Icon(Icons.refresh), label: const Text('Refresh billing')),
+    ])),
+    const SizedBox(height: 18),
+    Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Session security', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(onPressed: loading ? null : signOut, icon: const Icon(Icons.logout), label: const Text('Sign out on this device')),
+      const SizedBox(height: 8),
+      const Text('Clears this app’s in-memory token.', style: TextStyle(color: muted, fontSize: 12)),
       const SizedBox(height: 16),
-      OutlinedButton.icon(onPressed: signOut, icon: const Icon(Icons.logout), label: const Text('Sign out on this device')),
+      OutlinedButton.icon(key: const Key('revoke-all'), onPressed: loading ? null : revokeAll, icon: const Icon(Icons.devices), label: const Text('Sign out all devices')),
       const SizedBox(height: 8),
-      const Text('This clears the in-memory token. For server-side revocation of sessions, sign out in the web application.', style: TextStyle(color: muted, fontSize: 12)),
+      const Text('Revokes copied tokens and all sessions when the server endpoint is enabled.', style: TextStyle(color: muted, fontSize: 12)),
     ])),
   ]);
 }

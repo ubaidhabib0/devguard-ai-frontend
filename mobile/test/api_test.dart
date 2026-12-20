@@ -126,4 +126,37 @@ void main() {
     expect(() => api.reportPdf('invalid'), throwsA(isA<ApiFailure>()));
   });
 
+  test('billing reads use bearer; native revocation clears only on success', () async {
+    int logoutStatus = 404;
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+      }
+      expect(request.url.origin, devguardOrigin);
+      expect(request.headers['Authorization'], 'Bearer fixture');
+      expect(request.headers.containsKey('Origin'), false);
+      if (request.url.path.endsWith('/me')) return jsonResponse(profile());
+      if (request.url.path.endsWith('/billing/configuration')) {
+        expect(request.method, 'GET');
+        return jsonResponse({'provider': 'safepay', 'mode': 'test'});
+      }
+      if (request.url.path.endsWith('/billing/history')) {
+        expect(request.method, 'GET');
+        return jsonResponse({'payments': []});
+      }
+      expect(request.url.path, '/api/v1/auth/native/logout-all');
+      expect(request.method, 'POST');
+      return http.Response('', logoutStatus);
+    }));
+    addTearDown(api.dispose);
+    await api.login('test@example.org', 'fixture');
+    expect((await api.billingConfiguration())['mode'], 'test');
+    expect((await api.billingHistory())['payments'], []);
+    await expectLater(api.revokeAllSessions(), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 503)));
+    expect(api.signedIn, true);
+    logoutStatus = 204;
+    await api.revokeAllSessions();
+    expect(api.signedIn, false);
+  });
+
 }

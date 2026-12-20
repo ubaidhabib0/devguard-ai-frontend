@@ -1,4 +1,4 @@
-# UBIX DevGuard AI — native client (development 0.2.0)
+# UBIX DevGuard AI — native client (development 0.3.0)
 
 Flutter application for Android, Windows, Linux, macOS and iOS, sharing the
 production DevGuard API and existing user accounts. This is a new development
@@ -34,16 +34,17 @@ network access and macOS user-selected file access. Use `flutter devices` to lis
 - Official HTTPS origin fixed in code; in-memory bearer only; no production
   credentials or service keys in the app. Errors are sanitized and writes are
   not automatically retried.
-- Local sign-out clears the token but does not revoke server-side sessions.
-  Use the web app to revoke all sessions. Native logout API is future work.
+- Local sign-out clears the token. Explicit all-device sign-out invokes the independent bearer-revocation backend PR; deployment approval is required.
+- Read-only billing provider status and Safepay payment history. Direct-desktop builds can open the existing browser workspace (no token transfer); mobile/store builds do not sell subscriptions.
 
 The Shield service integration remains in review. Until it is deployed and
 enabled server-side, the app uses the existing DevGuard phishing endpoint.
 Provider lookups remain opt-in and the UI never claims a URL is guaranteed safe.
 
 CI builds unsigned/development packages. Physical testing, native Apple
-integration smoke, store signing, native file picker and PDF-save device tests, native
-billing, accessibility review, lockfile verification, and live end-to-end
+integration smoke, store signing, native file picker and PDF-save device tests, mobile store billing policy, account deletion, accessibility review, lockfile verification, and live end-to-end
 testing are remaining release gates. iOS unsigned build is not installable on
 an ordinary iPhone. No paid service or signing account is required for the
 current CI builds.
+
+See [release gates](RELEASE-CHECKLIST.md) for the public launch checklist.

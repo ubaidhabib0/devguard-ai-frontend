@@ -10,3 +10,5 @@ windows/
 .metadata
 devguard-*.zip
 devguard-*.tar.gz
+
+dist/
