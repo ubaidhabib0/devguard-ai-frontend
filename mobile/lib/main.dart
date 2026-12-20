@@ -1,0 +1,721 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'api.dart';
+
+const navy = Color(0xff0a1220);
+const panel = Color(0xff111e30);
+const panelSoft = Color(0xff15263a);
+const stroke = Color(0xff273c50);
+const mint = Color(0xff64e6bd);
+const muted = Color(0xff9eb1c7);
+const ink = Color(0xffe9f1fc);
+const orange = Color(0xffffbf76);
+const coral = Color(0xffff8f9e);
+
+void main() => runApp(DevGuardApp());
+
+class DevGuardApp extends StatelessWidget {
+  DevGuardApp({super.key, DevGuardApi? api}) : api = api ?? DevGuardApi();
+  final DevGuardApi api;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'UBIX DevGuard AI',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: const ColorScheme.dark(
+        primary: mint, onPrimary: navy, surface: panel,
+        onSurface: ink, secondary: Color(0xff86b5ff), error: coral,
+      ),
+      scaffoldBackgroundColor: navy,
+      dividerColor: stroke,
+      textTheme: ThemeData.dark().textTheme.apply(bodyColor: ink, displayColor: ink),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true, fillColor: navy,
+        labelStyle: const TextStyle(color: muted),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: stroke)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: stroke)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 48), backgroundColor: mint, foregroundColor: navy,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(48, 48), side: const BorderSide(color: stroke),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    ),
+    home: Workspace(api: api),
+  );
+}
+
+class Brand extends StatelessWidget {
+  const Brand({super.key, this.compact = false});
+  final bool compact;
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 44, height: 44,
+        decoration: BoxDecoration(color: mint, borderRadius: BorderRadius.circular(13)),
+        child: const Icon(Icons.shield_outlined, color: navy, size: 27),
+      ),
+      if (!compact) ...[
+        const SizedBox(width: 12),
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('DEVGUARD AI', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5, fontSize: 17)),
+            Text('by UBIX', style: TextStyle(color: muted, fontSize: 12)),
+          ],
+        ),
+      ],
+    ],
+  );
+}
+
+class Surface extends StatelessWidget {
+  const Surface({super.key, required this.child, this.padding = 20, this.color = panel});
+  final Widget child;
+  final double padding;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.all(padding),
+    decoration: BoxDecoration(
+      color: color, border: Border.all(color: stroke),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: child,
+  );
+}
+
+class Workspace extends StatefulWidget {
+  const Workspace({super.key, required this.api});
+  final DevGuardApi api;
+  @override
+  State<Workspace> createState() => _WorkspaceState();
+}
+
+class _WorkspaceState extends State<Workspace> {
+  Json? profile;
+  Json? summary;
+  List<Json> reports = [];
+  bool hasMore = false;
+  bool loading = false;
+  String? message;
+  bool warning = false;
+  int section = 0;
+  String kind = 'github';
+  String? filter;
+  Json? selected;
+  bool authorized = false;
+  bool reputation = false;
+  int sessionEpoch = 0;
+  Timer? poll;
+  int pollCount = 0;
+  final target = TextEditingController();
+  DevGuardApi get api => widget.api;
+
+  @override
+  void dispose() {
+    poll?.cancel();
+    target.dispose();
+    api.dispose();
+    super.dispose();
+  }
+
+  Future<void> onLogin(Json value) async {
+    if (!mounted) return;
+    setState(() {
+      profile = value; section = 0; message = null; selected = null;
+    });
+    await refresh();
+  }
+
+  void signOut() {
+    poll?.cancel();
+    api.clearSession();
+    target.clear();
+    sessionEpoch++;
+    setState(() {
+      profile = null; summary = null; reports = []; loading = false;
+      selected = null; message = null; warning = false; authorized = false;
+      reputation = false; section = 0; filter = null; kind = 'github'; hasMore = false;
+    });
+  }
+
+  void fail(Object error) {
+    if (error is ApiFailure && error.status == 401 && !api.signedIn) {
+      signOut();
+      return;
+    }
+    setState(() {
+      warning = true;
+      message = error is ApiFailure ? error.message : 'An unexpected error occurred. Please retry.';
+    });
+  }
+
+  Future<void> refresh({bool more = false, bool quiet = false}) async {
+    if (loading || profile == null) return;
+    if (!quiet) pollCount = 0;
+    final epoch = sessionEpoch;
+    setState(() { loading = true; if (!quiet) message = null; });
+    try {
+      final current = await api.profile();
+      final overview = await api.overview();
+      final history = await api.history(offset: more ? reports.length : 0, kind: filter);
+      Json? detail;
+      if (selected != null) detail = await api.assessment(string(selected!, 'id'));
+      if (!mounted || epoch != sessionEpoch) return;
+      setState(() {
+        profile = current;
+        summary = overview;
+        reports = more ? [...reports, ...objects(history['items'])] : objects(history['items']);
+        hasMore = history['has_more'] == true;
+        if (detail != null) selected = detail;
+      });
+      schedulePoll();
+    } catch (e) {
+      if (mounted && epoch == sessionEpoch) fail(e);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
+  void schedulePoll() {
+    poll?.cancel();
+    final status = selected == null ? '' : string(selected!, 'status');
+    if ((status == 'pending' || status == 'processing') && pollCount < 18) {
+      poll = Timer(const Duration(seconds: 5), pollDetail);
+    }
+  }
+
+  Future<void> pollDetail() async {
+    if (!mounted || profile == null || section != 2 || selected == null || loading) return;
+    final id = string(selected!, 'id');
+    final epoch = sessionEpoch;
+    pollCount++;
+    try {
+      final detail = await api.assessment(id);
+      if (!mounted || epoch != sessionEpoch || section != 2 ||
+          selected == null || string(selected!, 'id') != id) return;
+      setState(() => selected = detail);
+      schedulePoll();
+    } catch (e) {
+      if (mounted && epoch == sessionEpoch && section == 2 &&
+          selected != null && string(selected!, 'id') == id) fail(e);
+    }
+  }
+
+  Future<void> submit() async {
+    if (loading) return;
+    final epoch = sessionEpoch;
+    setState(() { loading = true; message = null; });
+    try {
+      final job = await api.submit(
+        kind: kind, url: target.text, authorized: authorized, reputation: reputation,
+      );
+      if (!mounted || epoch != sessionEpoch) return;
+      setState(() {
+        selected = job; pollCount = 0; section = 2; message = 'Assessment queued. You can track its progress here.';
+        warning = false; filter = null; authorized = false; reputation = false;
+      });
+      target.clear();
+      schedulePoll();
+    } catch (e) {
+      if (mounted && epoch == sessionEpoch) fail(e);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
+  Future<void> openReport(Json report) async {
+    if (loading) return;
+    final epoch = sessionEpoch;
+    setState(() { loading = true; message = null; section = 2; selected = report; pollCount = 0; });
+    try {
+      final full = await api.assessment(string(report, 'id'));
+      if (!mounted || epoch != sessionEpoch) return;
+      setState(() => selected = full);
+      schedulePoll();
+    } catch (e) {
+      if (mounted && epoch == sessionEpoch) fail(e);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
+  void navigate(int index) {
+    if (loading) return;
+    poll?.cancel();
+    setState(() { section = index; message = null; if (index == 2) selected = null; });
+    if (index == 0 || index == 2) refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (profile == null) return LoginScreen(api: api, onLogin: onLogin);
+    return LayoutBuilder(builder: (context, constraints) {
+      final desktop = constraints.maxWidth >= 900;
+      return Scaffold(
+        appBar: desktop ? null : AppBar(
+          backgroundColor: navy, titleSpacing: 16,
+          title: const Brand(), actions: [
+            IconButton(onPressed: loading ? null : () => refresh(), tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
+          ],
+        ),
+        bottomNavigationBar: desktop ? null : NavigationBar(
+          selectedIndex: section, onDestinationSelected: navigate,
+          backgroundColor: panel, indicatorColor: panelSoft,
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.space_dashboard_outlined), label: 'Overview'),
+            NavigationDestination(icon: Icon(Icons.radar), label: 'Scan'),
+            NavigationDestination(icon: Icon(Icons.fact_check_outlined), label: 'Reports'),
+            NavigationDestination(icon: Icon(Icons.person_outline), label: 'Account'),
+          ],
+        ),
+        body: SafeArea(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (desktop) sidebar(),
+          Expanded(child: Column(children: [
+            if (desktop) topbar(),
+            if (loading) const LinearProgressIndicator(minHeight: 2, color: mint, backgroundColor: panel),
+            Expanded(child: SingleChildScrollView(
+              key: PageStorageKey(section),
+              padding: EdgeInsets.all(desktop ? 28 : 16),
+              child: Center(child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1150),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (message != null) ...[
+                    Surface(color: panelSoft, padding: 14, child: Row(children: [
+                      Icon(warning ? Icons.info_outline : Icons.check_circle_outline, color: warning ? orange : mint),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(message!)),
+                      IconButton(onPressed: () => setState(() => message = null), icon: const Icon(Icons.close)),
+                    ])),
+                    const SizedBox(height: 16),
+                  ],
+                  switch (section) { 0 => dashboard(), 1 => scanner(), 2 => selected == null ? reportList() : reportDetail(), _ => account() },
+                ]),
+              )),
+            )),
+          ])),
+        ])),
+      );
+    });
+  }
+
+  Widget sidebar() => Container(
+    width: 235, padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
+    decoration: const BoxDecoration(color: panel, border: Border(right: BorderSide(color: stroke))),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Brand(), const SizedBox(height: 44),
+      for (final (i, icon, label) in [
+        (0, Icons.space_dashboard_outlined, 'Overview'),
+        (1, Icons.radar, 'New assessment'),
+        (2, Icons.fact_check_outlined, 'Reports'),
+        (3, Icons.person_outline, 'Account'),
+      ]) Padding(padding: const EdgeInsets.only(bottom: 6), child: ListTile(
+        selected: section == i,
+        selectedTileColor: panelSoft,
+        selectedColor: mint,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        leading: Icon(icon), title: Text(label), onTap: () => navigate(i),
+      )),
+      const Spacer(),
+      const Divider(),
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 5),
+        leading: const CircleAvatar(backgroundColor: panelSoft, child: Icon(Icons.person, color: mint)),
+        title: Text(string(profile!, 'name', 'Account'), overflow: TextOverflow.ellipsis),
+        subtitle: Text(string(profile!, 'subscription_tier', 'free').toUpperCase(), style: const TextStyle(color: muted, fontSize: 11)),
+        trailing: IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out on this device', onPressed: signOut),
+      ),
+    ]),
+  );
+
+  Widget topbar() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: stroke))),
+    child: Row(children: [
+      Text(['Overview', 'New assessment', 'Reports', 'Account'][section],
+        style: const TextStyle(color: muted, fontWeight: FontWeight.w600)),
+      const Spacer(),
+      const Icon(Icons.cloud_outlined, color: mint, size: 18),
+      const SizedBox(width: 6), const Text('DevGuard workspace', style: TextStyle(color: muted)),
+      const SizedBox(width: 12),
+      IconButton(onPressed: loading ? null : () => refresh(), tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
+    ]),
+  );
+
+  Widget heading(String title, String subtitle) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(title, style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w800, height: 1.12)),
+    const SizedBox(height: 7),
+    Text(subtitle, style: const TextStyle(color: muted, height: 1.45)),
+    const SizedBox(height: 22),
+  ]);
+
+  Widget dashboard() {
+    final data = summary;
+    final used = integer(profile!, 'scans_used');
+    final limit = integer(profile!, 'scan_limit');
+    final recent = objects(data?['recent']);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      heading('Security workspace', 'Welcome, ${string(profile!, 'name', 'Engineer')}. Manage your authorized assessments.'),
+      Surface(color: panelSoft, child: LayoutBuilder(builder: (context, constraints) {
+        final words = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Project security & quality', style: TextStyle(color: mint, fontSize: 13, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          const Text('Know what needs your attention.', style: TextStyle(fontSize: 26, height: 1.12, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          const Text('Analyze repository source, authorized websites, and suspicious links. Review evidence and recommended fixes in one place.',
+            style: TextStyle(color: muted, height: 1.5)),
+          const SizedBox(height: 18),
+          FilledButton.icon(key: const Key('new-assessment'), onPressed: loading ? null : () => navigate(1), icon: const Icon(Icons.add), label: const Text('New assessment')),
+        ]);
+        return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(child: words),
+          if (constraints.maxWidth >= 570) ...[
+            const SizedBox(width: 30),
+            Container(width: 145, height: 145,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: mint.withValues(alpha: .45), width: 2)),
+              child: Center(child: Container(width: 104, height: 104,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: mint.withValues(alpha: .12)),
+                child: const Icon(Icons.shield_outlined, size: 64, color: mint),
+              )),
+            ),
+          ],
+        ]);
+      })),
+      const SizedBox(height: 20),
+      LayoutBuilder(builder: (context, c) {
+        final n = c.maxWidth >= 800 ? 4 : (c.maxWidth >= 360 ? 2 : 1);
+        const entries = [
+          ('total', 'Assessments', Icons.fact_check_outlined, ink),
+          ('completed', 'Completed', Icons.check_circle_outline, mint),
+          ('processing', 'Processing', Icons.pending_outlined, orange),
+          ('failed', 'Failed', Icons.error_outline, coral),
+        ];
+        return Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final e in entries) SizedBox(
+            width: (c.maxWidth - 12 * (n - 1)) / n,
+            child: Surface(padding: 15, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(e.$3, color: e.$4), const SizedBox(height: 10),
+              Text(data == null ? '—' : '${integer(data, e.$1)}', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: e.$4)),
+              const SizedBox(height: 4), Text(e.$2, style: const TextStyle(color: muted)),
+            ])),
+          ),
+        ]);
+      }),
+      const SizedBox(height: 20),
+      Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Scan allowance', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+          Text('$used / $limit', style: const TextStyle(color: mint, fontWeight: FontWeight.bold)),
+        ]),
+        const SizedBox(height: 12),
+        LinearProgressIndicator(value: limit > 0 ? (used / limit).clamp(0.0, 1.0).toDouble() : 0, color: mint, backgroundColor: stroke),
+        const SizedBox(height: 10),
+        Text('${math.max(0, limit - used)} assessments remaining in your current allowance.', style: const TextStyle(color: muted)),
+      ])),
+      const SizedBox(height: 25),
+      Row(children: [
+        const Expanded(child: Text('Recent assessments', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+        TextButton(onPressed: loading ? null : () => navigate(2), child: const Text('View reports')),
+      ]),
+      if (recent.isEmpty) const Surface(child: Text('No recent assessments. Start a new scan to generate a report.'))
+      else for (final report in recent) ...[reportCard(report), const SizedBox(height: 9)],
+    ]);
+  }
+
+  Widget scanner() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    heading('New assessment', 'Choose an assessment type, then submit the target to your DevGuard backend.'),
+    LayoutBuilder(builder: (context, c) {
+      final n = c.maxWidth >= 750 ? 3 : 1;
+      return Wrap(spacing: 12, runSpacing: 12, children: [
+        for (final (key, label, desc, icon) in [
+          ('github', 'Repository', 'Source code, dependencies and quality checks', Icons.code),
+          ('website', 'Website', 'Transport, redirects and security headers', Icons.language),
+          ('phishing', 'Threat screening', 'Suspicious URL signals; no guarantee of safety', Icons.shield_outlined),
+        ]) SizedBox(width: (c.maxWidth - 12 * (n - 1)) / n, child: Semantics(
+          selected: kind == key, button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: loading ? null : () => setState(() {
+              kind = key; authorized = false; reputation = false; target.clear();
+            }),
+            child: Surface(color: kind == key ? panelSoft : panel, child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: kind == key ? mint : muted, size: 26), const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                    if (kind == key) const Icon(Icons.check_circle, color: mint, size: 18),
+                  ]),
+                  const SizedBox(height: 6), Text(desc, style: const TextStyle(color: muted, fontSize: 13)),
+                ])),
+              ],
+            )),
+          ),
+        )),
+      ]);
+    }),
+    const SizedBox(height: 18),
+    Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(kind == 'github' ? 'Repository URL' : 'Target URL', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 12),
+      TextField(key: const Key('target'), controller: target, enabled: !loading, keyboardType: TextInputType.url,
+        autocorrect: false, maxLength: 2048,
+        decoration: InputDecoration(hintText: kind == 'github' ? 'https://github.com/owner/repository' : 'https://example.org', prefixIcon: const Icon(Icons.link))),
+      if (kind == 'website') CheckboxListTile(
+        contentPadding: EdgeInsets.zero, value: authorized, controlAffinity: ListTileControlAffinity.leading,
+        onChanged: loading ? null : (v) => setState(() => authorized = v ?? false),
+        title: const Text('I am authorized to assess this website.'),
+        subtitle: const Text('Only test systems you own or have explicit permission to test.'),
+      ),
+      if (kind == 'phishing') ...[
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Optional reputation check'),
+          subtitle: const Text('With consent, an eligible full URL may be sent to the configured reputation provider.'),
+          value: reputation, onChanged: loading ? null : (v) => setState(() => reputation = v)),
+        const Text('Shield service migration is under review. This app uses the current DevGuard assessment endpoint.', style: TextStyle(color: muted)),
+      ],
+      const SizedBox(height: 14),
+      FilledButton.icon(key: const Key('start-assessment'), onPressed: loading || (kind == 'website' && !authorized) ? null : submit,
+        icon: const Icon(Icons.radar), label: const Text('Start assessment')),
+    ])),
+  ]);
+
+  Widget reportList() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    heading('Assessment reports', 'Review your own completed, active and failed assessments.'),
+    Wrap(spacing: 8, runSpacing: 6, children: [
+      for (final (key, label) in <(String?, String)>[
+        (null, 'All'), ('github', 'Repository'), ('website', 'Website'), ('phishing', 'Threat'), ('zip', 'ZIP'),
+      ]) FilterChip(label: Text(label), selected: filter == key,
+        onSelected: loading ? null : (_) { setState(() => filter = key); refresh(); }),
+    ]),
+    const SizedBox(height: 15),
+    if (reports.isEmpty) const Surface(child: Text('No reports match this filter.'))
+    else for (final report in reports) ...[reportCard(report), const SizedBox(height: 10)],
+    if (hasMore) OutlinedButton(onPressed: loading ? null : () => refresh(more: true), child: const Text('Load more')),
+  ]);
+
+  Color statusColor(String status) => switch (status) {
+    'completed' => mint, 'failed' => coral, 'processing' => orange, _ => muted,
+  };
+
+  Widget reportCard(Json report) {
+    final status = string(report, 'status', 'unknown');
+    return InkWell(borderRadius: BorderRadius.circular(18), onTap: loading ? null : () => openReport(report),
+      child: Surface(padding: 15, child: Row(children: [
+        Container(width: 44, height: 44, decoration: BoxDecoration(color: panelSoft, borderRadius: BorderRadius.circular(10)),
+          child: const Icon(Icons.article_outlined, color: mint)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(string(report, 'project_name', 'Assessment'), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 5),
+          Text(string(report, 'source_type').toUpperCase(), style: const TextStyle(color: muted, fontSize: 12)),
+        ])),
+        Text(status, style: TextStyle(color: statusColor(status), fontSize: 12, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 8), const Icon(Icons.chevron_right, color: muted),
+      ])),
+    );
+  }
+
+  Widget reportDetail() {
+    final report = selected!;
+    final status = string(report, 'status');
+    final result = report['results'] is Json ? object(report['results']) : <String, dynamic>{};
+    final findings = objects(result['findings']);
+    final score = result['score'];
+    final verdict = string(result, 'verdict');
+    final rep = result['reputation'] is Json ? object(result['reputation']) : <String, dynamic>{};
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      TextButton.icon(onPressed: loading ? null : () { poll?.cancel(); setState(() => selected = null); refresh(); },
+        icon: const Icon(Icons.arrow_back), label: const Text('All reports')),
+      const SizedBox(height: 10),
+      heading(string(report, 'project_name', 'Assessment'), string(report, 'source_type').toUpperCase()),
+      Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(status.toUpperCase(), style: TextStyle(fontWeight: FontWeight.w800, color: statusColor(status)))),
+          OutlinedButton.icon(onPressed: loading ? null : () => refresh(), icon: const Icon(Icons.refresh), label: const Text('Refresh')),
+        ]),
+        const SizedBox(height: 15),
+        LinearProgressIndicator(value: (integer(report, 'progress') / 100).clamp(0.0, 1.0).toDouble(), backgroundColor: stroke, color: statusColor(status)),
+        const SizedBox(height: 10),
+        if (status == 'failed') Text(string(report, 'error_message', 'The assessment did not complete.'), style: const TextStyle(color: coral)),
+        if (status == 'pending' || status == 'processing') const Text('This screen checks progress for a limited time. Use Refresh to check again.', style: TextStyle(color: muted)),
+        if (status == 'completed') ...[
+          if (verdict.isNotEmpty) Text(verdict, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          if (score is num) Text('Assessment score: $score / 100', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          if (rep.isNotEmpty) ...[
+            const SizedBox(height: 8), Text('Reputation status: ${string(rep, 'status', 'unknown')}', style: const TextStyle(color: muted)),
+          ],
+          const SizedBox(height: 8),
+          const Text('Results show observed signals and are not a guarantee of security.', style: TextStyle(color: muted)),
+        ],
+      ])),
+      if (status == 'completed') ...[
+        const SizedBox(height: 22),
+        Text('Findings (${findings.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 19)),
+        const SizedBox(height: 12),
+        if (findings.isEmpty) const Surface(child: Text('No findings were returned for this assessment.')),
+        for (final finding in findings) ...[
+          findingCard(finding), const SizedBox(height: 10),
+        ],
+        if (result['notes'] is List) ...[
+          const SizedBox(height: 12),
+          const Text('Scope & limitations', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 19)),
+          const SizedBox(height: 10),
+          Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final note in (result['notes'] as List).whereType<String>()) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(note, style: const TextStyle(color: muted))),
+          ])),
+        ],
+      ],
+    ]);
+  }
+
+  Widget findingCard(Json finding) {
+    final level = string(finding, 'severity', 'info');
+    final color = switch (level) { 'high' => coral, 'medium' => orange, 'low' => mint, _ => muted };
+    return Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(level.toUpperCase(), style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
+      const SizedBox(height: 6), Text(string(finding, 'title', 'Finding'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+      if (string(finding, 'location').isNotEmpty) ...[const SizedBox(height: 5), Text(string(finding, 'location'), style: const TextStyle(color: muted))],
+      if (string(finding, 'evidence').isNotEmpty) ...[const SizedBox(height: 8), SelectableText(string(finding, 'evidence'), style: const TextStyle(color: muted))],
+      if (string(finding, 'recommendation').isNotEmpty) ...[const SizedBox(height: 12), Text(string(finding, 'recommendation'))],
+    ]));
+  }
+
+  Widget account() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    heading('Account', 'Your DevGuard identity and subscription information.'),
+    Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const CircleAvatar(radius: 30, backgroundColor: panelSoft, child: Icon(Icons.person_outline, size: 33, color: mint)),
+      const SizedBox(height: 12),
+      Text(string(profile!, 'name'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+      Text(string(profile!, 'email'), style: const TextStyle(color: muted)),
+      const SizedBox(height: 18),
+      const Divider(), const SizedBox(height: 8),
+      Text('Plan: ${string(profile!, 'subscription_tier', 'free').toUpperCase()}'),
+      const SizedBox(height: 8),
+      const Text('Manage subscriptions in the existing DevGuard web application. Native billing is not yet available.', style: TextStyle(color: muted)),
+      const SizedBox(height: 16),
+      OutlinedButton.icon(onPressed: signOut, icon: const Icon(Icons.logout), label: const Text('Sign out on this device')),
+      const SizedBox(height: 8),
+      const Text('This clears the in-memory token. For server-side revocation of sessions, sign out in the web application.', style: TextStyle(color: muted, fontSize: 12)),
+    ])),
+  ]);
+}
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key, required this.api, required this.onLogin});
+  final DevGuardApi api;
+  final Future<void> Function(Json) onLogin;
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final name = TextEditingController();
+  bool register = false;
+  bool busy = false;
+  bool obscure = true;
+  String? error;
+
+  @override
+  void dispose() {
+    email.dispose(); password.dispose(); name.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    if (busy) return;
+    if (!email.text.contains('@') || password.text.isEmpty || (register && (name.text.trim().length < 2 || password.text.length < 12))) {
+      setState(() => error = 'Enter a valid email and password.${register ? " Registration requires a name and at least 12 password characters." : ""}');
+      return;
+    }
+    final wasRegistering = register;
+    setState(() { busy = true; error = null; });
+    try {
+      if (wasRegistering) await widget.api.register(name.text, email.text, password.text);
+      final user = await widget.api.login(email.text, password.text);
+      if (!mounted) return;
+      password.clear();
+      await widget.onLogin(user);
+    } catch (e) {
+      if (mounted) setState(() { error = e is ApiFailure ? e.message : 'Unable to sign in. Please retry.'; });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 980),
+        child: LayoutBuilder(builder: (context, c) {
+          final form = Surface(color: panel, padding: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Brand(), const SizedBox(height: 24),
+            Text(register ? 'Create your account' : 'Welcome back', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 7), const Text('Connect to your DevGuard workspace.', style: TextStyle(color: muted)),
+            const SizedBox(height: 23),
+            if (register) ...[
+              TextField(controller: name, enabled: !busy, maxLength: 80, decoration: const InputDecoration(labelText: 'Full name')),
+              const SizedBox(height: 8),
+            ],
+            TextField(key: const Key('email'), controller: email, enabled: !busy, keyboardType: TextInputType.emailAddress,
+              autocorrect: false, decoration: const InputDecoration(labelText: 'Email address', prefixIcon: Icon(Icons.email_outlined)),
+              inputFormatters: [LengthLimitingTextInputFormatter(254)]),
+            const SizedBox(height: 14),
+            TextField(key: const Key('password'), controller: password, obscureText: obscure, enabled: !busy,
+              inputFormatters: [LengthLimitingTextInputFormatter(128)], onSubmitted: (_) => submit(),
+              decoration: InputDecoration(labelText: 'Password', prefixIcon: const Icon(Icons.lock_outline),
+                suffixIcon: IconButton(onPressed: () => setState(() => obscure = !obscure), tooltip: obscure ? 'Show password' : 'Hide password', icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined)))),
+            if (register) const Padding(padding: EdgeInsets.only(top: 8), child: Text('At least 12 characters.', style: TextStyle(color: muted))),
+            if (error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(error!, style: const TextStyle(color: coral))),
+            const SizedBox(height: 20),
+            FilledButton(onPressed: busy ? null : submit, child: busy
+              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(register ? 'Create account' : 'Sign in')),
+            const SizedBox(height: 9),
+            TextButton(onPressed: busy ? null : () => setState(() { register = !register; error = null; password.clear(); }),
+              child: Text(register ? 'Already have an account? Sign in' : 'New to DevGuard? Create an account')),
+            const SizedBox(height: 12),
+            const Row(children: [
+              Icon(Icons.lock_outline, color: mint, size: 17), SizedBox(width: 8),
+              Expanded(child: Text('HTTPS connection • session held in memory', style: TextStyle(color: muted, fontSize: 12))),
+            ]),
+          ]));
+          if (c.maxWidth < 780) return Center(child: SizedBox(width: 460, child: form));
+          return Row(children: [
+            const Expanded(child: Padding(padding: EdgeInsets.only(right: 42), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.shield_outlined, size: 90, color: mint), SizedBox(height: 20),
+              Text('Build with confidence.', style: TextStyle(fontSize: 48, height: 1.05, fontWeight: FontWeight.w800)),
+              SizedBox(height: 16),
+              Text('A security and quality workspace for software engineers. Inspect code, assess authorized web targets, and review evidence before you ship.', style: TextStyle(color: muted, height: 1.55, fontSize: 17)),
+              SizedBox(height: 28),
+              Text('Source analysis  •  Web checks  •  Threat screening', style: TextStyle(color: mint, fontWeight: FontWeight.w600)),
+            ]))),
+            SizedBox(width: 445, child: form),
+          ]);
+        }),
+      ),
+    ))),
+  );
+}
