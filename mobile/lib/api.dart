@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -39,6 +40,8 @@ class DevGuardApi {
   String? _token;
   bool get signedIn => _token != null;
   static const maxResponse = 4 * 1024 * 1024;
+  static const maxArchive = 15 * 1024 * 1024;
+  static const maxPdf = 16 * 1024 * 1024;
 
   void clearSession() => _token = null;
   void dispose() {
@@ -52,6 +55,26 @@ class DevGuardApi {
     Json? data,
     Map<String, String>? query,
     bool authenticated = false,
+    Uint8List? archive,
+  }) async {
+    final bytes = await _requestBytes(method, path, data: data, query: query,
+      authenticated: authenticated, archive: archive);
+    if (bytes.isEmpty) return {};
+    try {
+      return object(jsonDecode(utf8.decode(bytes)));
+    } on FormatException {
+      throw const ApiFailure(502, 'DevGuard returned an unexpected response.');
+    }
+  }
+
+  Future<Uint8List> _requestBytes(
+    String method,
+    String path, {
+    Json? data,
+    Map<String, String>? query,
+    bool authenticated = false,
+    Uint8List? archive,
+    bool pdf = false,
   }) async {
     final token = _token;
     if (authenticated && token == null) {
@@ -63,12 +86,16 @@ class DevGuardApi {
     );
     final request = http.Request(method, uri)
       ..followRedirects = false
-      ..headers['Accept'] = 'application/json'
+      ..headers['Accept'] = pdf ? 'application/pdf' : 'application/json'
       ..headers['Cache-Control'] = 'no-store';
     if (authenticated) request.headers['Authorization'] = 'Bearer $token';
     if (data != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(data);
+    }
+    if (archive != null) {
+      request.headers['Content-Type'] = 'application/zip';
+      request.bodyBytes = archive;
     }
     try {
       final response = await _client.send(request).timeout(
@@ -82,18 +109,36 @@ class DevGuardApi {
         await response.stream.listen((_) {}).cancel();
         throw ApiFailure(response.statusCode, _message(response.statusCode));
       }
-      if (response.statusCode == 204) return {};
-      final bytes = <int>[];
+      if (response.statusCode == 204) {
+        if (pdf) {
+          throw const ApiFailure(502, 'DevGuard returned an empty PDF.');
+        }
+        return Uint8List(0);
+      }
+      final limit = pdf ? maxPdf : maxResponse;
+      if (response.contentLength != null && response.contentLength! > limit) {
+        await response.stream.listen((_) {}).cancel();
+        throw const ApiFailure(502, 'The report response exceeded app limits.');
+      }
+      if (pdf && response.headers['content-type']?.split(';').first.trim() != 'application/pdf') {
+        await response.stream.listen((_) {}).cancel();
+        throw const ApiFailure(502, 'DevGuard returned an unexpected PDF format.');
+      }
+      final bytes = BytesBuilder(copy: false);
       final deadline = Stopwatch()..start();
       await for (final chunk
           in response.stream.timeout(const Duration(seconds: 20))) {
-        if (bytes.length + chunk.length > maxResponse ||
+        if (bytes.length + chunk.length > limit ||
             deadline.elapsed > const Duration(seconds: 30)) {
           throw const ApiFailure(502, 'The report response exceeded app limits.');
         }
-        bytes.addAll(chunk);
+        bytes.add(chunk);
       }
-      return object(jsonDecode(utf8.decode(bytes)));
+      final body = bytes.takeBytes();
+      if (pdf && (body.length < 5 || ascii.decode(body.take(5).toList(), allowInvalid: true) != '%PDF-')) {
+        throw const ApiFailure(502, 'DevGuard returned an invalid PDF.');
+      }
+      return body;
     } on ApiFailure {
       rethrow;
     } on TimeoutException {
@@ -146,19 +191,50 @@ class DevGuardApi {
 
   Future<Json> profile() => _request('GET', '/auth/me', authenticated: true);
   Future<Json> overview() => _request('GET', '/assessments/overview', authenticated: true);
-  Future<Json> history({int offset = 0, String? kind}) {
+  Future<Json> history({int offset = 0, String? kind, String? status}) {
     final query = {'offset': '$offset', 'limit': '25'};
     if (kind != null) {
       query['kind'] = kind;
     }
+    if (status != null) {
+      query['status'] = status;
+    }
     return _request('GET', '/assessments', authenticated: true, query: query);
   }
 
-  Future<Json> assessment(String id) {
-    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id)) {
+  static void validateId(String id) {
+    if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) {
       throw const ApiFailure(422, 'Invalid assessment reference.');
     }
+  }
+
+  Future<Json> assessment(String id) {
+    validateId(id);
     return _request('GET', '/assessments/$id', authenticated: true);
+  }
+
+  Future<Uint8List> reportPdf(String id) {
+    validateId(id);
+    return _requestBytes('GET', '/assessments/$id/pdf', authenticated: true, pdf: true);
+  }
+
+  static void validateArchive(String filename, Uint8List bytes) {
+    if (bytes.length > maxArchive) {
+      throw const ApiFailure(413, 'ZIP archives must be 15 MiB or smaller.');
+    }
+    if (!filename.toLowerCase().endsWith('.zip') ||
+        filename.length > 160 ||
+        filename.contains(RegExp(r'[/\\\x00-\x1f]')) ||
+        bytes.length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b ||
+        bytes[2] != 0x03 || bytes[3] != 0x04) {
+      throw const ApiFailure(422, 'Choose a valid, nonempty ZIP archive.');
+    }
+  }
+
+  Future<Json> submitArchive(String filename, Uint8List bytes) {
+    validateArchive(filename, bytes);
+    return _request('POST', '/assessments/zip', authenticated: true,
+      query: {'filename': filename}, archive: bytes);
   }
 
   Future<Json> submit({

@@ -1,14 +1,20 @@
+import 'dart:typed_data';
+
 // The pinned Flutter SDK still supports the Material compatibility entrypoint.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubix_devguard_ai/api.dart';
 import 'package:ubix_devguard_ai/main.dart';
+import 'package:ubix_devguard_ai/files.dart';
 
 /// Use deterministic UI state; the real mock HTTP transport is tested separately
 /// in api_test.dart, outside Flutter's simulated widget clock.
 class FixtureApi extends DevGuardApi {
   bool active = false;
+  String? requestedStatus;
+  int uploads = 0;
+  static const reportId = '12345678-1234-1234-1234-123456789abc';
 
   @override
   bool get signedIn => active;
@@ -37,9 +43,48 @@ class FixtureApi extends DevGuardApi {
   };
 
   @override
-  Future<Json> history({int offset = 0, String? kind}) async => {
-    'items': [], 'has_more': false,
+  Future<Json> history({int offset = 0, String? kind, String? status}) async {
+    requestedStatus = status;
+    return {'items': [{
+      'id': reportId, 'status': 'completed', 'source_type': 'zip',
+      'project_name': 'Fixture project', 'progress': 100,
+    }], 'has_more': false};
+  }
+
+  @override
+  Future<Json> assessment(String id) async => {
+    'id': reportId, 'status': 'completed', 'source_type': 'zip',
+    'project_name': 'Fixture project', 'progress': 100,
+    'results': {'score': 80, 'findings': []},
   };
+
+  @override
+  Future<Uint8List> reportPdf(String id) async {
+    expect(id, reportId);
+    return Uint8List.fromList([37, 80, 68, 70, 45]);
+  }
+
+  @override
+  Future<Json> submitArchive(String filename, Uint8List bytes) async {
+    expect(filename, 'fixture.zip');
+    uploads++;
+    return assessment(reportId);
+  }
+}
+
+class FixtureFiles extends NativeFiles {
+  int saves = 0;
+  @override
+  Future<PickedArchive?> pickArchive() async =>
+    PickedArchive('fixture.zip', Uint8List.fromList([0x50, 0x4b, 0x03, 0x04, 0x01]));
+
+  @override
+  Future<bool> saveReport(String id, Uint8List bytes) async {
+    expect(id, FixtureApi.reportId);
+    expect(bytes, [37, 80, 68, 70, 45]);
+    saves++;
+    return true;
+  }
 }
 
 Future<void> finishFrames(WidgetTester tester) async {
@@ -58,7 +103,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final api = FixtureApi();
-      await tester.pumpWidget(DevGuardApp(api: api));
+      final files = FixtureFiles();
+      await tester.pumpWidget(DevGuardApp(api: api, files: files));
       expect(find.text('Welcome back'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.enterText(find.byKey(const Key('email')), 'fixture@example.org');
@@ -70,6 +116,24 @@ void main() {
       expect(api.signedIn, true);
       expect(find.byType(LinearProgressIndicator), findsOneWidget); // quota only, request finished
       expect(tester.takeException(), isNull);
+      final breakdown = find.byKey(const Key('breakdown-completed'));
+      await tester.ensureVisible(breakdown);
+      await tester.tap(breakdown);
+      await finishFrames(tester);
+      expect(api.requestedStatus, 'completed');
+      final fixture = find.text('Fixture project');
+      await tester.ensureVisible(fixture);
+      await tester.tap(fixture);
+      await finishFrames(tester);
+      final export = find.byKey(const Key('export-pdf'));
+      await tester.ensureVisible(export);
+      await tester.tap(export);
+      await finishFrames(tester);
+      expect(files.saves, 1);
+      expect(tester.takeException(), isNull);
+      // Return to the overview and exercise the website and ZIP consent gates.
+      await tester.tap(size.width >= 900 ? find.widgetWithText(ListTile, 'Overview') : find.widgetWithText(NavigationDestination, 'Overview'));
+      await finishFrames(tester);
       final button = find.byKey(const Key('new-assessment'));
       await tester.ensureVisible(button);
       await tester.tap(button);
@@ -80,6 +144,25 @@ void main() {
       await finishFrames(tester);
       final start = tester.widget<FilledButton>(find.byKey(const Key('start-assessment')));
       expect(start.onPressed, isNull);
+      await tester.ensureVisible(find.text('Project ZIP'));
+      await tester.tap(find.text('Project ZIP'));
+      await finishFrames(tester);
+      final chooser = find.byKey(const Key('choose-archive'));
+      await tester.ensureVisible(chooser);
+      await tester.tap(chooser);
+      await finishFrames(tester);
+      expect(find.text('fixture.zip'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.byKey(const Key('start-assessment'))).onPressed, isNull);
+      final consent = find.byKey(const Key('archive-consent'));
+      await tester.ensureVisible(consent);
+      await tester.tap(consent);
+      await finishFrames(tester);
+      final zipStart = find.byKey(const Key('start-assessment'));
+      await tester.ensureVisible(zipStart);
+      await tester.tap(zipStart);
+      await finishFrames(tester);
+      expect(api.uploads, 1);
+      expect(find.byKey(const Key('export-pdf')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

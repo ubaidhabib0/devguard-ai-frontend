@@ -1,4 +1,4 @@
-# UBIX DevGuard AI — native client (development 0.1.0)
+# UBIX DevGuard AI — native client (development 0.2.0)
 
 Flutter application for Android, Windows, Linux, macOS and iOS, sharing the
 production DevGuard API and existing user accounts. This is a new development
@@ -20,15 +20,17 @@ flutter run -d <device-id>
 
 On Windows, use Git Bash with Python and Flutter on PATH. The bootstrap copies
 only native runner templates from the pinned SDK and enables Android/macOS
-network access. Use `flutter devices` to list targets. Once runners exist, use
+network access and macOS user-selected file access. Use `flutter devices` to list targets. Once runners exist, use
 `flutter pub get` instead of rerunning bootstrap.
 
 ## Functional scope
 - Responsive dashboard, account registration/sign-in, quota and recent scans.
 - Repository URL assessment, authorized website transport/redirect/header
   assessment, and the current DevGuard phishing assessment.
-- Account-owned assessment history, filters, pagination, detail, findings,
+- Account-owned assessment history, type/status filters, pagination, detail, findings,
   verdicts and bounded status polling.
+- Clickable status distribution with real overview counts, including queued assessments.
+- Explicitly authorized project ZIP upload (15 MiB maximum) and account-owned PDF report export to a user-selected location. The file picker uses system dialogs and is not a broad storage permission. The app does not automatically cache reports.
 - Official HTTPS origin fixed in code; in-memory bearer only; no production
   credentials or service keys in the app. Errors are sanitized and writes are
   not automatically retried.
@@ -40,7 +42,7 @@ enabled server-side, the app uses the existing DevGuard phishing endpoint.
 Provider lookups remain opt-in and the UI never claims a URL is guaranteed safe.
 
 CI builds unsigned/development packages. Physical testing, native Apple
-integration smoke, store signing, camera/ZIP upload, report PDF export, native
+integration smoke, store signing, native file picker and PDF-save device tests, native
 billing, accessibility review, lockfile verification, and live end-to-end
 testing are remaining release gates. iOS unsigned build is not installable on
 an ordinary iPhone. No paid service or signing account is required for the

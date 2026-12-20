@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -64,4 +65,65 @@ void main() {
     await expectLater(api.profile(), throwsA(isA<ApiFailure>().having((e) => e.message, 'safe detail', isNot(contains('synthetic')))));
     expect(api.signedIn, false);
   });
+  test('ZIP submits only validated raw bytes and correct filename using bearer', () async {
+    final data = Uint8List.fromList([0x50, 0x4b, 0x03, 0x04, 0x01]);
+    int uploads = 0;
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+      }
+      if (request.url.path.endsWith('/me')) return jsonResponse(profile());
+      uploads++;
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/assessments/zip');
+      expect(request.url.queryParameters, {'filename': 'source code.zip'});
+      expect(request.headers['Authorization'], 'Bearer fixture');
+      expect(request.headers['Content-Type'], 'application/zip');
+      expect(request.bodyBytes, data);
+      return jsonResponse({'status': 'pending'}, 202);
+    }));
+    addTearDown(api.dispose);
+    await api.login('test@example.org', 'fixture');
+    expect(() => api.submitArchive('../source.zip', data), throwsA(isA<ApiFailure>()));
+    expect(() => api.submitArchive('source.zip', Uint8List(2)), throwsA(isA<ApiFailure>()));
+    expect(() => api.submitArchive('source.zip', Uint8List(DevGuardApi.maxArchive + 1)), throwsA(isA<ApiFailure>()));
+    expect(uploads, 0);
+    expect((await api.submitArchive('source code.zip', data))['status'], 'pending');
+    expect(uploads, 1);
+  });
+
+  test('report download verifies content type and signature; status filter is sent', () async {
+    const id = '12345678-1234-1234-1234-123456789abc';
+    var mode = 0;
+    final pdf = Uint8List.fromList(ascii.encode('%PDF-1.4\nsynthetic fixture'));
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+      }
+      if (request.url.path.endsWith('/me')) return jsonResponse(profile());
+      expect(request.headers['Authorization'], 'Bearer fixture');
+      if (request.url.path.endsWith('/assessments')) {
+        expect(request.url.queryParameters, {'offset': '25', 'limit': '25', 'kind': 'zip', 'status': 'completed'});
+        return jsonResponse({'items': [], 'has_more': false});
+      }
+      expect(request.url.path, '/api/v1/assessments/$id/pdf');
+      expect(request.headers['Accept'], 'application/pdf');
+      expect(request.followRedirects, false);
+      return switch (mode) {
+        0 => http.Response.bytes(pdf, 200, headers: {'content-type': 'application/pdf'}),
+        1 => http.Response('not a pdf', 200, headers: {'content-type': 'application/pdf'}),
+        _ => http.Response.bytes(pdf, 200, headers: {'content-type': 'text/html'}),
+      };
+    }));
+    addTearDown(api.dispose);
+    await api.login('test@example.org', 'fixture');
+    await api.history(offset: 25, kind: 'zip', status: 'completed');
+    expect(await api.reportPdf(id), pdf);
+    mode = 1;
+    await expectLater(api.reportPdf(id), throwsA(isA<ApiFailure>()));
+    mode = 2;
+    await expectLater(api.reportPdf(id), throwsA(isA<ApiFailure>()));
+    expect(() => api.reportPdf('invalid'), throwsA(isA<ApiFailure>()));
+  });
+
 }

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'files.dart';
 
 const navy = Color(0xff0a1220);
 const panel = Color(0xff111e30);
@@ -21,8 +22,9 @@ const coral = Color(0xffff8f9e);
 void main() => runApp(DevGuardApp());
 
 class DevGuardApp extends StatelessWidget {
-  DevGuardApp({super.key, DevGuardApi? api}) : api = api ?? DevGuardApi();
+  DevGuardApp({super.key, DevGuardApi? api, this.files = const NativeFiles()}) : api = api ?? DevGuardApi();
   final DevGuardApi api;
+  final NativeFiles files;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -59,7 +61,7 @@ class DevGuardApp extends StatelessWidget {
         ),
       ),
     ),
-    home: Workspace(api: api),
+    home: Workspace(api: api, files: files),
   );
 }
 
@@ -107,8 +109,9 @@ class Surface extends StatelessWidget {
 }
 
 class Workspace extends StatefulWidget {
-  const Workspace({super.key, required this.api});
+  const Workspace({super.key, required this.api, required this.files});
   final DevGuardApi api;
+  final NativeFiles files;
   @override
   State<Workspace> createState() => _WorkspaceState();
 }
@@ -124,6 +127,9 @@ class _WorkspaceState extends State<Workspace> {
   int section = 0;
   String kind = 'github';
   String? filter;
+  String? statusFilter;
+  PickedArchive? archive;
+  bool archiveConsent = false;
   Json? selected;
   bool authorized = false;
   bool reputation = false;
@@ -157,7 +163,8 @@ class _WorkspaceState extends State<Workspace> {
     setState(() {
       profile = null; summary = null; reports = []; loading = false;
       selected = null; message = null; warning = false; authorized = false;
-      reputation = false; section = 0; filter = null; kind = 'github'; hasMore = false;
+      reputation = false; section = 0; filter = null; statusFilter = null; kind = 'github'; hasMore = false;
+      archive = null; archiveConsent = false;
     });
   }
 
@@ -180,7 +187,7 @@ class _WorkspaceState extends State<Workspace> {
     try {
       final current = await api.profile();
       final overview = await api.overview();
-      final history = await api.history(offset: more ? reports.length : 0, kind: filter);
+      final history = await api.history(offset: more ? reports.length : 0, kind: filter, status: statusFilter);
       Json? detail;
       if (selected != null) detail = await api.assessment(string(selected!, 'id'));
       if (!mounted || epoch != sessionEpoch) return;
@@ -228,18 +235,53 @@ class _WorkspaceState extends State<Workspace> {
     }
   }
 
-  Future<void> submit() async {
+  Future<void> chooseArchive() async {
     if (loading) return;
+    final epoch = sessionEpoch;
+    setState(() { loading = true; message = null; archive = null; archiveConsent = false; });
+    try {
+      final choice = await widget.files.pickArchive();
+      if (mounted && epoch == sessionEpoch) setState(() => archive = choice);
+    } catch (e) {
+      if (mounted && epoch == sessionEpoch) fail(e);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
+  Future<void> exportPdf() async {
+    if (loading || selected == null || string(selected!, 'status') != 'completed') return;
+    final epoch = sessionEpoch;
+    final id = string(selected!, 'id');
+    setState(() { loading = true; message = null; });
+    try {
+      final bytes = await api.reportPdf(id);
+      if (!mounted || epoch != sessionEpoch) return;
+      final saved = await widget.files.saveReport(id, bytes);
+      if (mounted && epoch == sessionEpoch && saved) {
+        setState(() { message = 'PDF report saved.'; warning = false; });
+      }
+    } catch (e) {
+      if (mounted && epoch == sessionEpoch) fail(e);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
+  Future<void> submit() async {
+    if (loading || (kind == 'zip' && (archive == null || !archiveConsent))) return;
     final epoch = sessionEpoch;
     setState(() { loading = true; message = null; });
     try {
-      final job = await api.submit(
-        kind: kind, url: target.text, authorized: authorized, reputation: reputation,
-      );
+      final job = kind == 'zip'
+        ? await api.submitArchive(archive!.name, archive!.bytes)
+        : await api.submit(
+            kind: kind, url: target.text, authorized: authorized, reputation: reputation,
+          );
       if (!mounted || epoch != sessionEpoch) return;
       setState(() {
         selected = job; pollCount = 0; section = 2; message = 'Assessment queued. You can track its progress here.';
-        warning = false; filter = null; authorized = false; reputation = false;
+        warning = false; filter = null; statusFilter = null; authorized = false; reputation = false; archive = null; archiveConsent = false;
       });
       target.clear();
       schedulePoll();
@@ -266,10 +308,22 @@ class _WorkspaceState extends State<Workspace> {
     }
   }
 
+  void openStatus(String? status) {
+    if (loading) return;
+    poll?.cancel();
+    setState(() {
+      section = 2; filter = null; statusFilter = status;
+      selected = null; message = null; reports = []; hasMore = false;
+    });
+    refresh();
+  }
+
   void navigate(int index) {
     if (loading) return;
     poll?.cancel();
-    setState(() { section = index; message = null; if (index == 2) selected = null; });
+    setState(() { section = index; message = null; if (index == 2) selected = null;
+      if (index != 1) { archive = null; archiveConsent = false; }
+    });
     if (index == 0 || index == 2) refresh();
   }
 
@@ -419,14 +473,19 @@ class _WorkspaceState extends State<Workspace> {
         return Wrap(spacing: 12, runSpacing: 12, children: [
           for (final e in entries) SizedBox(
             width: (c.maxWidth - 12 * (n - 1)) / n,
-            child: Surface(padding: 15, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(e.$3, color: e.$4), const SizedBox(height: 10),
-              Text(data == null ? '—' : '${integer(data, e.$1)}', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: e.$4)),
-              const SizedBox(height: 4), Text(e.$2, style: const TextStyle(color: muted)),
-            ])),
+            child: Surface(padding: 0, child: InkWell(
+              onTap: loading || data == null ? null : () => openStatus(e.$1 == 'total' ? null : e.$1),
+              child: Padding(padding: const EdgeInsets.all(15), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(e.$3, color: e.$4), const SizedBox(height: 10),
+                Text(data == null ? '—' : '${integer(data, e.$1)}', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: e.$4)),
+                const SizedBox(height: 4), Text(e.$2, style: const TextStyle(color: muted)),
+              ])),
+            )),
           ),
         ]);
       }),
+      const SizedBox(height: 20),
+      assessmentBreakdown(data),
       const SizedBox(height: 20),
       Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
@@ -448,13 +507,51 @@ class _WorkspaceState extends State<Workspace> {
     ]);
   }
 
+  Widget assessmentBreakdown(Json? data) {
+    final values = [
+      ('completed', 'Completed', mint),
+      ('processing', 'Processing', orange),
+      ('pending', 'Queued', const Color(0xff86b5ff)),
+      ('failed', 'Failed', coral),
+    ];
+    final counts = values.map((entry) => math.max(0, integer(data ?? {}, entry.$1))).toList();
+    final total = counts.fold<int>(0, (sum, value) => sum + value);
+    return Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Assessment breakdown', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Text(data == null ? 'Awaiting assessment data.' : total == 0 ? 'No assessments yet.' : '${counts.first} of $total assessments completed.',
+        style: const TextStyle(color: muted)),
+      const SizedBox(height: 14),
+      Semantics(
+        label: data == null ? 'No assessment data' : values.indexed.map((e) => '${e.$2.$2}: ${counts[e.$1]}').join(', '),
+        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(height: 14,
+          child: total == 0 ? const ColoredBox(color: stroke) : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (index, entry) in values.indexed)
+              if (counts[index] > 0) Expanded(flex: counts[index], child: ColoredBox(color: entry.$3)),
+          ]),
+        )),
+      ),
+      const SizedBox(height: 14),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        for (final (index, entry) in values.indexed)
+          ActionChip(
+            key: Key('breakdown-${entry.$1}'),
+            onPressed: loading || data == null ? null : () => openStatus(entry.$1),
+            avatar: Icon(Icons.circle, color: entry.$3, size: 12),
+            label: Text('${entry.$2} ${counts[index]}'),
+          ),
+      ]),
+    ]));
+  }
+
   Widget scanner() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     heading('New assessment', 'Choose an assessment type, then submit the target to your DevGuard backend.'),
     LayoutBuilder(builder: (context, c) {
-      final n = c.maxWidth >= 750 ? 3 : 1;
+      final n = c.maxWidth >= 650 ? 2 : 1;
       return Wrap(spacing: 12, runSpacing: 12, children: [
         for (final (key, label, desc, icon) in [
           ('github', 'Repository', 'Source code, dependencies and quality checks', Icons.code),
+          ('zip', 'Project ZIP', 'Assess a local source archive up to 15 MiB', Icons.folder_zip_outlined),
           ('website', 'Website', 'Transport, redirects and security headers', Icons.language),
           ('phishing', 'Threat screening', 'Suspicious URL signals; no guarantee of safety', Icons.shield_outlined),
         ]) SizedBox(width: (c.maxWidth - 12 * (n - 1)) / n, child: Semantics(
@@ -462,7 +559,7 @@ class _WorkspaceState extends State<Workspace> {
           child: Surface(color: kind == key ? panelSoft : panel, padding: 0, child: InkWell(
             borderRadius: BorderRadius.circular(18),
             onTap: loading ? null : () => setState(() {
-              kind = key; authorized = false; reputation = false; target.clear();
+              kind = key; authorized = false; reputation = false; archive = null; archiveConsent = false; target.clear();
             }),
             child: Padding(padding: const EdgeInsets.all(20), child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -483,9 +580,25 @@ class _WorkspaceState extends State<Workspace> {
     }),
     const SizedBox(height: 18),
     Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(kind == 'github' ? 'Repository URL' : 'Target URL', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      Text(kind == 'zip' ? 'Project archive' : kind == 'github' ? 'Repository URL' : 'Target URL', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
-      TextField(key: const Key('target'), controller: target, enabled: !loading, keyboardType: TextInputType.url,
+      if (kind == 'zip') ...[
+        const Text('Choose a nonempty ZIP file (maximum 15 MiB). Remove credentials, secrets and personal data before uploading.', style: TextStyle(color: muted)),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(key: const Key('choose-archive'), onPressed: loading ? null : chooseArchive,
+          icon: const Icon(Icons.folder_open), label: const Text('Choose ZIP')),
+        if (archive != null) ...[
+          const SizedBox(height: 12),
+          Text(archive!.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text('${(archive!.bytes.length / 1024).toStringAsFixed(1)} KiB', style: const TextStyle(color: muted)),
+        ],
+        CheckboxListTile(key: const Key('archive-consent'), contentPadding: EdgeInsets.zero, value: archiveConsent,
+          controlAffinity: ListTileControlAffinity.leading,
+          onChanged: loading || archive == null ? null : (v) => setState(() => archiveConsent = v ?? false),
+          title: const Text('I may upload and assess this source code.'),
+          subtitle: const Text('The archive will be submitted to the DevGuard server only when you start the assessment.'),
+        ),
+      ] else TextField(key: const Key('target'), controller: target, enabled: !loading, keyboardType: TextInputType.url,
         autocorrect: false, maxLength: 2048,
         decoration: InputDecoration(hintText: kind == 'github' ? 'https://github.com/owner/repository' : 'https://example.org', prefixIcon: const Icon(Icons.link))),
       if (kind == 'website') CheckboxListTile(
@@ -501,7 +614,8 @@ class _WorkspaceState extends State<Workspace> {
         const Text('Shield service migration is under review. This app uses the current DevGuard assessment endpoint.', style: TextStyle(color: muted)),
       ],
       const SizedBox(height: 14),
-      FilledButton.icon(key: const Key('start-assessment'), onPressed: loading || (kind == 'website' && !authorized) ? null : submit,
+      FilledButton.icon(key: const Key('start-assessment'), onPressed: loading || (kind == 'website' && !authorized) ||
+          (kind == 'zip' && (archive == null || !archiveConsent)) ? null : submit,
         icon: const Icon(Icons.radar), label: const Text('Start assessment')),
     ])),
   ]);
@@ -512,7 +626,14 @@ class _WorkspaceState extends State<Workspace> {
       for (final (key, label) in <(String?, String)>[
         (null, 'All'), ('github', 'Repository'), ('website', 'Website'), ('phishing', 'Threat'), ('zip', 'ZIP'),
       ]) FilterChip(label: Text(label), selected: filter == key,
-        onSelected: loading ? null : (_) { setState(() => filter = key); refresh(); }),
+        onSelected: loading ? null : (_) { setState(() { filter = key; reports = []; hasMore = false; }); refresh(); }),
+    ]),
+    const SizedBox(height: 8),
+    Wrap(spacing: 8, runSpacing: 6, children: [
+      for (final (key, label) in <(String?, String)>[
+        (null, 'Any status'), ('completed', 'Completed'), ('pending', 'Queued'), ('processing', 'Processing'), ('failed', 'Failed'),
+      ]) FilterChip(label: Text(label), selected: statusFilter == key,
+        onSelected: loading ? null : (_) { setState(() { statusFilter = key; reports = []; hasMore = false; }); refresh(); }),
     ]),
     const SizedBox(height: 15),
     if (reports.isEmpty) const Surface(child: Text('No reports match this filter.'))
@@ -526,8 +647,8 @@ class _WorkspaceState extends State<Workspace> {
 
   Widget reportCard(Json report) {
     final status = string(report, 'status', 'unknown');
-    return InkWell(borderRadius: BorderRadius.circular(18), onTap: loading ? null : () => openReport(report),
-      child: Surface(padding: 15, child: Row(children: [
+    return Surface(padding: 0, child: InkWell(onTap: loading ? null : () => openReport(report),
+      child: Padding(padding: const EdgeInsets.all(15), child: Row(children: [
         Container(width: 44, height: 44, decoration: BoxDecoration(color: panelSoft, borderRadius: BorderRadius.circular(10)),
           child: const Icon(Icons.article_outlined, color: mint)),
         const SizedBox(width: 12),
@@ -539,7 +660,7 @@ class _WorkspaceState extends State<Workspace> {
         Text(status, style: TextStyle(color: statusColor(status), fontSize: 12, fontWeight: FontWeight.w700)),
         const SizedBox(width: 8), const Icon(Icons.chevron_right, color: muted),
       ])),
-    );
+    ));
   }
 
   Widget reportDetail() {
@@ -573,6 +694,9 @@ class _WorkspaceState extends State<Workspace> {
           ],
           const SizedBox(height: 8),
           const Text('Results show observed signals and are not a guarantee of security.', style: TextStyle(color: muted)),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(key: const Key('export-pdf'), onPressed: loading ? null : exportPdf,
+            icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Save PDF report')),
         ],
       ])),
       if (status == 'completed') ...[

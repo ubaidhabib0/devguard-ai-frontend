@@ -28,4 +28,5 @@ if __name__ == "__main__":
     configure_plist(ROOT / "ios/Runner/Info.plist", {"CFBundleDisplayName": "DevGuard AI"})
     for mode in ("DebugProfile", "Release"):
         configure_plist(ROOT / f"macos/Runner/{mode}.entitlements",
-                        {"com.apple.security.network.client": True})
+                        {"com.apple.security.network.client": True,
+                         "com.apple.security.files.user-selected.read-write": True})
