@@ -77,13 +77,13 @@ class Brand extends StatelessWidget {
       ),
       if (!compact) ...[
         const SizedBox(width: 12),
-        const Column(
+        const Flexible(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('DEVGUARD AI', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5, fontSize: 17)),
+            Text('DEVGUARD AI', maxLines: 2, style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5, fontSize: 17)),
             Text('by UBIX', style: TextStyle(color: muted, fontSize: 12)),
           ],
-        ),
+        )),
       ],
     ],
   );
@@ -95,13 +95,14 @@ class Surface extends StatelessWidget {
   final double padding;
   final Color color;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.all(padding),
-    decoration: BoxDecoration(
-      color: color, border: Border.all(color: stroke),
+  Widget build(BuildContext context) => Material(
+    color: color,
+    shape: RoundedRectangleBorder(
+      side: const BorderSide(color: stroke),
       borderRadius: BorderRadius.circular(18),
     ),
-    child: child,
+    clipBehavior: Clip.antiAlias,
+    child: Padding(padding: EdgeInsets.all(padding), child: child),
   );
 }
 
@@ -327,7 +328,7 @@ class _WorkspaceState extends State<Workspace> {
   Widget sidebar() => Container(
     width: 235, padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
     decoration: const BoxDecoration(color: panel, border: Border(right: BorderSide(color: stroke))),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    child: Material(color: Colors.transparent, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Brand(), const SizedBox(height: 44),
       for (final (i, icon, label) in [
         (0, Icons.space_dashboard_outlined, 'Overview'),
@@ -350,7 +351,7 @@ class _WorkspaceState extends State<Workspace> {
         subtitle: Text(string(profile!, 'subscription_tier', 'free').toUpperCase(), style: const TextStyle(color: muted, fontSize: 11)),
         trailing: IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out on this device', onPressed: signOut),
       ),
-    ]),
+    ])),
   );
 
   Widget topbar() => Container(
@@ -458,12 +459,12 @@ class _WorkspaceState extends State<Workspace> {
           ('phishing', 'Threat screening', 'Suspicious URL signals; no guarantee of safety', Icons.shield_outlined),
         ]) SizedBox(width: (c.maxWidth - 12 * (n - 1)) / n, child: Semantics(
           selected: kind == key, button: true,
-          child: InkWell(
+          child: Surface(color: kind == key ? panelSoft : panel, padding: 0, child: InkWell(
             borderRadius: BorderRadius.circular(18),
             onTap: loading ? null : () => setState(() {
               kind = key; authorized = false; reputation = false; target.clear();
             }),
-            child: Surface(color: kind == key ? panelSoft : panel, child: Row(
+            child: Padding(padding: const EdgeInsets.all(20), child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(icon, color: kind == key ? mint : muted, size: 26), const SizedBox(width: 10),
@@ -476,7 +477,7 @@ class _WorkspaceState extends State<Workspace> {
                 ])),
               ],
             )),
-          ),
+          )),
         )),
       ]);
     }),
