@@ -2,7 +2,7 @@
 
 ## Release candidate (0.3)
 - Compile five native platform targets, run static analysis and shared regression suite.
-- Run native executable integration tests with deterministic, isolated account and file-picker fixtures. No live payment, account creation or security scan occurs in CI.
+- Run native executable integration tests that verify rendered widget action callbacks with deterministic, isolated account and file-picker fixtures. Shared widget tests cover synthesized taps and typing. Native pointer, keyboard and file dialogs require physical testing. No live payment, account creation or security scan occurs in CI.
 - Preserve the five development packages, SHA-256 hashes and build metadata. Hashes verify integrity, not publisher identity.
 - Android development APK is debug-signed and only for testing; iOS device release artifact is unsigned and cannot be installed on ordinary iPhones.
 - Windows, Linux and macOS direct-distribution builds may open the existing official DevGuard billing workspace in the system browser. No access token or payment details are passed. Mobile/store builds have no purchase CTA.

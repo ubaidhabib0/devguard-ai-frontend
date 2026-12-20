@@ -84,7 +84,7 @@ for attempt in (1, 2):
             print("Simulator diagnostic log collection timed out.", flush=True)
     # The VM service must be discovered before the test can execute.
     # If an assertion ran, respect the original failure.
-    started = "Native executable sign-in, scan consent, report save and revocation with isolated fixtures" in content
+    started = "Native executable renders and executes fixture-backed workflows" in content
     connection_failure = (
         "Error waiting for a debug connection" in content
         or (code == 124 and "Waiting for VM Service port to be available" in content)
