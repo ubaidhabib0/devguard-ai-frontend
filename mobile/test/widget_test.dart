@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+// The pinned Flutter SDK still supports the Material compatibility entrypoint.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

@@ -146,10 +146,13 @@ class DevGuardApi {
 
   Future<Json> profile() => _request('GET', '/auth/me', authenticated: true);
   Future<Json> overview() => _request('GET', '/assessments/overview', authenticated: true);
-  Future<Json> history({int offset = 0, String? kind}) => _request(
-    'GET', '/assessments', authenticated: true,
-    query: {'offset': '$offset', 'limit': '25', if (kind != null) 'kind': kind},
-  );
+  Future<Json> history({int offset = 0, String? kind}) {
+    final query = {'offset': '$offset', 'limit': '25'};
+    if (kind != null) {
+      query['kind'] = kind;
+    }
+    return _request('GET', '/assessments', authenticated: true, query: query);
+  }
 
   Future<Json> assessment(String id) {
     if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id)) {

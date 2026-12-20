@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+// The pinned Flutter SDK still supports the Material compatibility entrypoint.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -212,12 +214,16 @@ class _WorkspaceState extends State<Workspace> {
     try {
       final detail = await api.assessment(id);
       if (!mounted || epoch != sessionEpoch || section != 2 ||
-          selected == null || string(selected!, 'id') != id) return;
+          selected == null || string(selected!, 'id') != id) {
+        return;
+      }
       setState(() => selected = detail);
       schedulePoll();
     } catch (e) {
       if (mounted && epoch == sessionEpoch && section == 2 &&
-          selected != null && string(selected!, 'id') == id) fail(e);
+          selected != null && string(selected!, 'id') == id) {
+        fail(e);
+      }
     }
   }
 
