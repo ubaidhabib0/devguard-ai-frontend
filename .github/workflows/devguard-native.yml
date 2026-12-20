@@ -12,8 +12,27 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: "3.50.3"
+      - name: Analyze and test before native compilation
+        working-directory: mobile
+        shell: bash
+        run: flutter pub get && flutter analyze && flutter test
   flutter:
+    needs: validate
     strategy:
       fail-fast: false
       matrix:

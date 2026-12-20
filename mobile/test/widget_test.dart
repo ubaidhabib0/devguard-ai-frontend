@@ -1,13 +1,54 @@
-import 'dart:convert';
-
 // The pinned Flutter SDK still supports the Material compatibility entrypoint.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:ubix_devguard_ai/api.dart';
 import 'package:ubix_devguard_ai/main.dart';
+
+/// Use deterministic UI state; the real mock HTTP transport is tested separately
+/// in api_test.dart, outside Flutter's simulated widget clock.
+class FixtureApi extends DevGuardApi {
+  bool active = false;
+
+  @override
+  bool get signedIn => active;
+
+  @override
+  void clearSession() => active = false;
+
+  @override
+  Future<Json> login(String email, String password) async {
+    expect(email, 'fixture@example.org');
+    expect(password, 'synthetic-password');
+    active = true;
+    return profile();
+  }
+
+  @override
+  Future<Json> profile() async => {
+    'name': 'Engineer', 'email': 'fixture@example.org',
+    'subscription_tier': 'free', 'scans_used': 1, 'scan_limit': 10,
+  };
+
+  @override
+  Future<Json> overview() async => {
+    'total': 1, 'completed': 1, 'pending': 0, 'processing': 0,
+    'failed': 0, 'recent': [],
+  };
+
+  @override
+  Future<Json> history({int offset = 0, String? kind}) async => {
+    'items': [], 'has_more': false,
+  };
+}
+
+Future<void> finishFrames(WidgetTester tester) async {
+  // Bounded layout/animation frames rather than waiting forever for a spinner
+  // or the editable text cursor. Assertions still require the actual UI state.
+  for (int i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
 
 void main() {
   for (final size in [const Size(390, 844), const Size(1280, 800)]) {
@@ -16,17 +57,7 @@ void main() {
       tester.view.physicalSize = size;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final api = DevGuardApi(client: MockClient((request) async {
-        final path = request.url.path;
-        final data = switch (path) {
-          '/api/v1/auth/login' => {'access_token': 'fixture', 'token_type': 'bearer'},
-          '/api/v1/auth/me' => {'name':'Engineer', 'email':'fixture@example.org','subscription_tier':'free','scans_used':1,'scan_limit':10},
-          '/api/v1/assessments/overview' => {'total':1,'completed':1,'pending':0,'processing':0,'failed':0,'recent':[]},
-          '/api/v1/assessments' => {'items':[], 'has_more':false},
-          _ => throw StateError('Unexpected request'),
-        };
-        return http.Response(jsonEncode(data), 200, headers: {'content-type':'application/json'});
-      }));
+      final api = FixtureApi();
       await tester.pumpWidget(DevGuardApp(api: api));
       expect(find.text('Welcome back'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -34,17 +65,19 @@ void main() {
       await tester.enterText(find.byKey(const Key('password')), 'synthetic-password');
       await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
       await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-      await tester.pumpAndSettle();
+      await finishFrames(tester);
       expect(find.text('Security workspace'), findsOneWidget);
+      expect(api.signedIn, true);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget); // quota only, request finished
       expect(tester.takeException(), isNull);
       final button = find.byKey(const Key('new-assessment'));
       await tester.ensureVisible(button);
       await tester.tap(button);
-      await tester.pumpAndSettle();
+      await finishFrames(tester);
       expect(find.byKey(const Key('target')), findsOneWidget);
       await tester.ensureVisible(find.text('Website'));
       await tester.tap(find.text('Website'));
-      await tester.pumpAndSettle();
+      await finishFrames(tester);
       final start = tester.widget<FilledButton>(find.byKey(const Key('start-assessment')));
       expect(start.onPressed, isNull);
       expect(tester.takeException(), isNull);
