@@ -207,7 +207,9 @@ class _WorkspaceState extends State<Workspace> {
       context: context, builder: (_) => const PasswordChangeDialog(),
     );
     if (!mounted || credentials == null || epoch != sessionEpoch ||
-        loading || profile == null) return;
+        loading || profile == null) {
+      return;
+    }
     setState(() { loading = true; message = null; });
     try {
       await api.changePassword(credentials.$1, credentials.$2);
