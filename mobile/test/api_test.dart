@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -157,6 +158,62 @@ void main() {
     logoutStatus = 204;
     await api.revokeAllSessions();
     expect(api.signedIn, false);
+  });
+
+
+  test('password change requires bearer, validates locally and clears session only on success', () async {
+    var status = 403;
+    var changes = 0;
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+      }
+      if (request.url.path.endsWith('/me')) return jsonResponse(profile());
+      expect(request.url.path, '/api/v1/auth/password');
+      expect(request.method, 'POST');
+      expect(request.headers['Authorization'], 'Bearer fixture');
+      expect(jsonDecode(request.body), {'current_password': 'fixture', 'new_password': 'new-fixture-password'});
+      changes++;
+      return http.Response('', status);
+    }));
+    addTearDown(api.dispose);
+    await api.login('test@example.org', 'fixture');
+    await expectLater(api.changePassword('fixture', 'short'), throwsA(isA<ApiFailure>()));
+    expect(changes, 0);
+    await expectLater(api.changePassword('fixture', 'new-fixture-password'), throwsA(isA<ApiFailure>()));
+    expect(api.signedIn, true);
+    status = 204;
+    await api.changePassword('fixture', 'new-fixture-password');
+    expect(api.signedIn, false);
+    expect(changes, 2);
+  });
+
+  test('a delayed login or response cannot restore a cleared session', () async {
+    final delayedLogin = Completer<http.Response>();
+    final delayedProfile = Completer<http.Response>();
+    var delayed = true;
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        if (delayed) return delayedLogin.future;
+        return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+      }
+      if (request.url.path.endsWith('/overview')) return delayedProfile.future;
+      return jsonResponse(profile());
+    }));
+    addTearDown(api.dispose);
+    final login = api.login('test@example.org', 'fixture');
+    api.clearSession();
+    delayedLogin.complete(jsonResponse({'access_token': 'old', 'token_type': 'bearer'}));
+    await expectLater(login, throwsA(isA<ApiFailure>()));
+    expect(api.signedIn, false);
+    delayed = false;
+    await api.login('test@example.org', 'fixture');
+    final overview = api.overview();
+    api.clearSession();
+    await api.login('test@example.org', 'fixture');
+    delayedProfile.complete(jsonResponse({'total': 5}));
+    await expectLater(overview, throwsA(isA<ApiFailure>()));
+    expect(api.signedIn, true);
   });
 
 }

@@ -15,6 +15,7 @@ class FixtureApi extends DevGuardApi {
   String? requestedStatus;
   int uploads = 0;
   int revocations = 0;
+  final List<List<String>> passwordChanges = [];
   final List<String> pdfRequests = [];
   String? loginEmail;
   String? loginPassword;
@@ -60,6 +61,12 @@ class FixtureApi extends DevGuardApi {
   @override
   Future<void> revokeAllSessions() async {
     revocations++;
+    clearSession();
+  }
+
+  @override
+  Future<void> changePassword(String current, String replacement) async {
+    passwordChanges.add([current, replacement]);
     clearSession();
   }
 
@@ -230,4 +237,51 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('password change confirms and validates before revoking the session', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FixtureApi();
+    await tester.pumpWidget(DevGuardApp(api: api, files: FixtureFiles()));
+    await tester.enterText(find.byKey(const Key('email')), 'fixture@example.org');
+    await tester.enterText(find.byKey(const Key('password')), 'synthetic-password');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await finishFrames(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Account'));
+    await finishFrames(tester);
+    final change = find.byKey(const Key('change-password'));
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await finishFrames(tester);
+    await tester.tap(find.text('Cancel'));
+    await finishFrames(tester);
+    expect(api.passwordChanges, isEmpty);
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await finishFrames(tester);
+    final submit = find.byKey(const Key('submit-password-change'));
+    await tester.tap(submit);
+    await finishFrames(tester);
+    expect(api.passwordChanges, isEmpty);
+    for (final item in [
+      ('current-password', 'synthetic-password'),
+      ('new-password', 'replacement-password'),
+      ('confirm-password', 'replacement-password'),
+    ]) {
+      final field = find.byKey(Key(item.$1));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, item.$2);
+    }
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await finishFrames(tester);
+    expect(api.passwordChanges, [['synthetic-password', 'replacement-password']]);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
 }

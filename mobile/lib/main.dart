@@ -200,6 +200,29 @@ class _WorkspaceState extends State<Workspace> {
     }
   }
 
+  Future<void> changePassword() async {
+    if (loading || profile == null) return;
+    final epoch = sessionEpoch;
+    final credentials = await showDialog<(String, String)>(
+      context: context, builder: (_) => const PasswordChangeDialog(),
+    );
+    if (!mounted || credentials == null || epoch != sessionEpoch ||
+        loading || profile == null) return;
+    setState(() { loading = true; message = null; });
+    try {
+      await api.changePassword(credentials.$1, credentials.$2);
+      if (!mounted || epoch != sessionEpoch) return;
+      signOut();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password changed. Sign in again.')),
+      );
+    } catch (error) {
+      if (mounted && epoch == sessionEpoch) fail(error);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
   Future<void> openBillingPage() async {
     if (!showDesktopBilling || loading) return;
     try {
@@ -880,8 +903,68 @@ class _WorkspaceState extends State<Workspace> {
       OutlinedButton.icon(key: const Key('revoke-all'), onPressed: loading ? null : revokeAll, icon: const Icon(Icons.devices), label: const Text('Sign out all devices')),
       const SizedBox(height: 8),
       const Text('Revokes copied tokens and all sessions when the server endpoint is enabled.', style: TextStyle(color: muted, fontSize: 12)),
+      const SizedBox(height: 16),
+      OutlinedButton.icon(key: const Key('change-password'), onPressed: loading ? null : changePassword, icon: const Icon(Icons.lock_outline), label: const Text('Change password')),
+      const SizedBox(height: 8),
+      const Text('Requires your current password and signs out all devices.', style: TextStyle(color: muted, fontSize: 12)),
+
     ])),
   ]);
+}
+
+class PasswordChangeDialog extends StatefulWidget {
+  const PasswordChangeDialog({super.key});
+  @override
+  State<PasswordChangeDialog> createState() => _PasswordChangeDialogState();
+}
+
+class _PasswordChangeDialogState extends State<PasswordChangeDialog> {
+  final current = TextEditingController();
+  final replacement = TextEditingController();
+  final confirmation = TextEditingController();
+  String? error;
+
+  @override
+  void dispose() {
+    current.dispose();
+    replacement.dispose();
+    confirmation.dispose();
+    super.dispose();
+  }
+
+  void submit() {
+    if (current.text.isEmpty || replacement.text.length < 12 ||
+        current.text == replacement.text || replacement.text != confirmation.text) {
+      setState(() => error = 'Enter your current password and matching, different new passwords of at least 12 characters.');
+      return;
+    }
+    Navigator.pop(context, (current.text, replacement.text));
+  }
+
+  Widget field(String label, TextEditingController controller, Key key) =>
+      Padding(padding: const EdgeInsets.only(top: 12), child: TextField(
+        key: key, controller: controller, obscureText: true,
+        autocorrect: false, enableSuggestions: false,
+        inputFormatters: [LengthLimitingTextInputFormatter(128)],
+        decoration: InputDecoration(labelText: label),
+      ));
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Change password'),
+    scrollable: true,
+    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('All devices will sign out after a successful change.'),
+      field('Current password', current, const Key('current-password')),
+      field('New password', replacement, const Key('new-password')),
+      field('Confirm new password', confirmation, const Key('confirm-password')),
+      if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: coral))),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(key: const Key('submit-password-change'), onPressed: submit, child: const Text('Change password')),
+    ],
+  );
 }
 
 class LoginScreen extends StatefulWidget {

@@ -38,12 +38,22 @@ class DevGuardApi {
   DevGuardApi({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
   String? _token;
+  int _sessionGeneration = 0;
   bool get signedIn => _token != null;
   static const maxResponse = 4 * 1024 * 1024;
   static const maxArchive = 15 * 1024 * 1024;
   static const maxPdf = 16 * 1024 * 1024;
 
-  void clearSession() => _token = null;
+  void clearSession() {
+    _token = null;
+    _sessionGeneration++;
+  }
+
+  void _requireCurrentSession(int generation) {
+    if (generation != _sessionGeneration) {
+      throw const ApiFailure(409, 'This request belongs to a previous session.');
+    }
+  }
   void dispose() {
     clearSession();
     _client.close();
@@ -77,6 +87,7 @@ class DevGuardApi {
     bool pdf = false,
   }) async {
     final token = _token;
+    final generation = _sessionGeneration;
     if (authenticated && token == null) {
       throw const ApiFailure(401, 'Sign in to continue.');
     }
@@ -101,7 +112,7 @@ class DevGuardApi {
       final response = await _client.send(request).timeout(
         const Duration(seconds: 90),
       );
-      if (response.statusCode == 401 && authenticated && _token == token) {
+      if (response.statusCode == 401 && authenticated && generation == _sessionGeneration) {
         clearSession();
       }
       // Never display arbitrary provider error bodies or follow redirects.
@@ -113,6 +124,7 @@ class DevGuardApi {
         if (pdf) {
           throw const ApiFailure(502, 'DevGuard returned an empty PDF.');
         }
+        if (authenticated) _requireCurrentSession(generation);
         return Uint8List(0);
       }
       final limit = pdf ? maxPdf : maxResponse;
@@ -138,6 +150,7 @@ class DevGuardApi {
       if (pdf && (body.length < 5 || ascii.decode(body.take(5).toList(), allowInvalid: true) != '%PDF-')) {
         throw const ApiFailure(502, 'DevGuard returned an invalid PDF.');
       }
+      if (authenticated) _requireCurrentSession(generation);
       return body;
     } on ApiFailure {
       rethrow;
@@ -167,6 +180,7 @@ class DevGuardApi {
 
   Future<Json> login(String email, String password) async {
     clearSession();
+    final generation = _sessionGeneration;
     final result = await _request('POST', '/auth/login',
       data: {'email': email.trim(), 'password': password},
     );
@@ -174,11 +188,14 @@ class DevGuardApi {
     if (token.isEmpty || string(result, 'token_type').toLowerCase() != 'bearer') {
       throw const ApiFailure(502, 'Invalid sign-in response.');
     }
+    _requireCurrentSession(generation);
     _token = token;
     try {
-      return await profile();
+      final current = await profile();
+      _requireCurrentSession(generation);
+      return current;
     } catch (_) {
-      clearSession();
+      if (generation == _sessionGeneration) clearSession();
       rethrow;
     }
   }
@@ -190,6 +207,7 @@ class DevGuardApi {
   }
 
   Future<void> revokeAllSessions() async {
+    final generation = _sessionGeneration;
     try {
       await _request('POST', '/auth/native/logout-all', authenticated: true);
     } on ApiFailure catch (error) {
@@ -199,6 +217,32 @@ class DevGuardApi {
       }
       rethrow;
     }
+    _requireCurrentSession(generation);
+    clearSession();
+  }
+
+  Future<void> changePassword(String current, String replacement) async {
+    final generation = _sessionGeneration;
+    if (current.isEmpty || current.length > 128 ||
+        replacement.length < 12 || replacement.length > 128 ||
+        current == replacement) {
+      throw const ApiFailure(422, 'Choose a different password of 12–128 characters.');
+    }
+    try {
+      await _request('POST', '/auth/password', authenticated: true, data: {
+        'current_password': current,
+        'new_password': replacement,
+      });
+    } on ApiFailure catch (error) {
+      if (error.status == 404 || error.status == 405) {
+        throw const ApiFailure(503, 'Password changes are not enabled on this server yet.');
+      }
+      if (error.status == 403) {
+        throw const ApiFailure(403, 'Current password incorrect or password change not permitted.');
+      }
+      rethrow;
+    }
+    _requireCurrentSession(generation);
     clearSession();
   }
 
