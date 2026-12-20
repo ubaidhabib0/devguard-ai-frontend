@@ -19,12 +19,25 @@ void main() {
     // Confirm actual rendered widget callbacks work in the native executable.
     // The separate widget suite exercises taps, typing and consent; physical
     // keyboard/touch/file-dialog tests remain release gates.
-    Future<void> button(Finder finder) async {
+    Future<void>? pendingDialogAction;
+    Future<void> button(Finder finder, {bool waitForAction = true}) async {
       await tester.ensureVisible(finder);
       await finishFrames(tester);
       final widget = tester.widget<ButtonStyleButton>(finder);
-      expect(widget.onPressed, isNotNull);
-      widget.onPressed!();
+      final action = widget.onPressed;
+      expect(action, isNotNull);
+      // Await the actual async tear-off when possible, instead of assuming
+      // that animation pumps will drain all the native runner's microtasks.
+      if (action is Future<void> Function()) {
+        final completion = action();
+        if (waitForAction) {
+          await completion.timeout(const Duration(seconds: 10));
+        } else {
+          pendingDialogAction = completion;
+        }
+      } else {
+        action!();
+      }
       await finishFrames(tester);
     }
 
@@ -37,6 +50,8 @@ void main() {
     expect(password.text, 'synthetic-password');
     await button(find.widgetWithText(FilledButton, 'Sign in'));
     expect(api.signedIn, true);
+    expect(api.loginEmail, 'fixture@example.org');
+    expect(api.loginPassword, 'synthetic-password');
     expect(find.text('Security workspace'), findsOneWidget);
 
     await button(find.byKey(const Key('new-assessment')));
@@ -57,8 +72,13 @@ void main() {
     await finishFrames(tester);
     await button(start);
     expect(api.uploads, 1);
+    expect(api.uploadedFilename, 'fixture.zip');
+    expect(api.uploadedBytes, [0x50, 0x4b, 0x03, 0x04, 0x01]);
     await button(find.byKey(const Key('export-pdf')));
-    expect(files.saves, 1);
+    expect(api.pdfRequests, [FixtureApi.reportId], reason: 'PDF endpoint receives the submitted report ID.');
+    expect(files.savedIds, [FixtureApi.reportId], reason: 'Native file adapter receives the completed report ID.');
+    expect(files.savedBytes.single, [37, 80, 68, 70, 45], reason: 'PDF bytes reach the file adapter unchanged.');
+    expect(find.text('PDF report saved.'), findsOneWidget);
 
     if (find.byType(NavigationBar).evaluate().isNotEmpty) {
       final nav = tester.widget<NavigationBar>(find.byType(NavigationBar));
@@ -71,8 +91,11 @@ void main() {
     }
     await finishFrames(tester);
     expect(find.text('Sandbox payments only — no live charges.'), findsOneWidget);
-    await button(find.byKey(const Key('revoke-all')));
+    await button(find.byKey(const Key('revoke-all')), waitForAction: false);
     await button(find.byKey(const Key('confirm-revoke')));
+    final completion = pendingDialogAction;
+    if (completion != null) await completion.timeout(const Duration(seconds: 10));
+    await finishFrames(tester);
     expect(api.revocations, 1);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(tester.takeException(), isNull);

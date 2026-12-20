@@ -15,6 +15,11 @@ class FixtureApi extends DevGuardApi {
   String? requestedStatus;
   int uploads = 0;
   int revocations = 0;
+  final List<String> pdfRequests = [];
+  String? loginEmail;
+  String? loginPassword;
+  String? uploadedFilename;
+  Uint8List? uploadedBytes;
   static const reportId = '12345678-1234-1234-1234-123456789abc';
 
   @override
@@ -25,8 +30,8 @@ class FixtureApi extends DevGuardApi {
 
   @override
   Future<Json> login(String email, String password) async {
-    expect(email, 'fixture@example.org');
-    expect(password, 'synthetic-password');
+    loginEmail = email;
+    loginPassword = password;
     active = true;
     return profile();
   }
@@ -76,29 +81,33 @@ class FixtureApi extends DevGuardApi {
 
   @override
   Future<Uint8List> reportPdf(String id) async {
-    expect(id, reportId);
+    // Record inputs here, assert them in the test body. App error handlers
+    // intentionally catch callback exceptions, including matcher failures.
+    pdfRequests.add(id);
     return Uint8List.fromList([37, 80, 68, 70, 45]);
   }
 
   @override
   Future<Json> submitArchive(String filename, Uint8List bytes) async {
-    expect(filename, 'fixture.zip');
+    uploadedFilename = filename;
+    uploadedBytes = Uint8List.fromList(bytes);
     uploads++;
     return assessment(reportId);
   }
 }
 
 class FixtureFiles extends NativeFiles {
-  int saves = 0;
+  final List<String> savedIds = [];
+  final List<Uint8List> savedBytes = [];
+  int get saves => savedIds.length;
   @override
   Future<PickedArchive?> pickArchive() async =>
     PickedArchive('fixture.zip', Uint8List.fromList([0x50, 0x4b, 0x03, 0x04, 0x01]));
 
   @override
   Future<bool> saveReport(String id, Uint8List bytes) async {
-    expect(id, FixtureApi.reportId);
-    expect(bytes, [37, 80, 68, 70, 45]);
-    saves++;
+    savedIds.add(id);
+    savedBytes.add(Uint8List.fromList(bytes));
     return true;
   }
 }
@@ -130,6 +139,8 @@ void main() {
       await finishFrames(tester);
       expect(find.text('Security workspace'), findsOneWidget);
       expect(api.signedIn, true);
+      expect(api.loginEmail, 'fixture@example.org');
+      expect(api.loginPassword, 'synthetic-password');
       expect(find.byType(LinearProgressIndicator), findsOneWidget); // quota only, request finished
       expect(tester.takeException(), isNull);
       final breakdown = find.byKey(const Key('breakdown-completed'));
@@ -145,7 +156,10 @@ void main() {
       await tester.ensureVisible(export);
       await tester.tap(export);
       await finishFrames(tester);
-      expect(files.saves, 1);
+      expect(api.pdfRequests, [FixtureApi.reportId]);
+      expect(files.savedIds, [FixtureApi.reportId]);
+      expect(files.savedBytes.single, [37, 80, 68, 70, 45]);
+      expect(find.text('PDF report saved.'), findsOneWidget);
       expect(tester.takeException(), isNull);
       // Return to the overview and exercise the website and ZIP consent gates.
       await tester.tap(size.width >= 900 ? find.widgetWithText(ListTile, 'Overview') : find.widgetWithText(NavigationDestination, 'Overview'));
@@ -178,7 +192,20 @@ void main() {
       await tester.tap(zipStart);
       await finishFrames(tester);
       expect(api.uploads, 1);
-      expect(find.byKey(const Key('export-pdf')), findsOneWidget);
+      expect(api.uploadedFilename, 'fixture.zip');
+      expect(api.uploadedBytes, [0x50, 0x4b, 0x03, 0x04, 0x01]);
+      // Regression: export immediately from the completed ZIP submission,
+      // not only from a historical report opened via the overview.
+      final newExport = find.byKey(const Key('export-pdf'));
+      expect(newExport, findsOneWidget);
+      await tester.ensureVisible(newExport);
+      await tester.pump();
+      await tester.tap(newExport);
+      await finishFrames(tester);
+      expect(api.pdfRequests, [FixtureApi.reportId, FixtureApi.reportId]);
+      expect(files.savedIds, [FixtureApi.reportId, FixtureApi.reportId]);
+      expect(files.savedBytes.last, [37, 80, 68, 70, 45]);
+      expect(find.text('PDF report saved.'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(size.width >= 900 ? find.widgetWithText(ListTile, 'Account') : find.widgetWithText(NavigationDestination, 'Account'));
       await finishFrames(tester);
