@@ -1,4 +1,4 @@
-# UBIX DevGuard AI — native client (development 0.3.0)
+# UBIX DevGuard AI — native client (development 0.3.1)
 
 Flutter application for Android, Windows, Linux, macOS and iOS, sharing the
 production DevGuard API and existing user accounts. This is a new development
@@ -34,17 +34,17 @@ network access and macOS user-selected file access. Use `flutter devices` to lis
 - Official HTTPS origin fixed in code; in-memory bearer only; no production
   credentials or service keys in the app. Errors are sanitized and writes are
   not automatically retried.
-- Local sign-out clears the token. Explicit all-device sign-out invokes the independent bearer-revocation backend PR; deployment approval is required.
+- Local sign-out clears the token. Explicit all-device sign-out and password changes invoke the independent backend draft PR; deployment approval is required. Successful password changes require signing in again.
 - Read-only billing provider status and Safepay payment history. Direct-desktop builds can open the existing browser workspace (no token transfer); mobile/store builds do not sell subscriptions.
 
 The Shield service integration remains in review. Until it is deployed and
 enabled server-side, the app uses the existing DevGuard phishing endpoint.
 Provider lookups remain opt-in and the UI never claims a URL is guaranteed safe.
 
-CI builds unsigned/development packages. Physical testing, native Apple
-integration smoke, store signing, native file picker and PDF-save device tests, mobile store billing policy, account deletion, accessibility review, locked-build verification, and live end-to-end
-testing are remaining release gates. iOS unsigned build is not installable on
+CI builds development packages and gates their upload on native integration tests and SHA-256 checks. The new real HTTP contract starts a disposable API with synthetic accounts, ZIP and PDF, without contacting production. Physical testing, store signing, native file picker and PDF-save device tests, mobile store billing policy, account deletion, accessibility review and staging HTTPS end-to-end testing remain release gates. iOS unsigned build is not installable on
 an ordinary iPhone. No paid service or signing account is required for the
 current CI builds.
 
-See [release gates](RELEASE-CHECKLIST.md) for the public launch checklist.
+See [release gates](RELEASE-CHECKLIST.md), [installation](INSTALL.md), [troubleshooting](TROUBLESHOOTING.md), [changelog](CHANGELOG.md), and [draft privacy notice](PRIVACY.md).
+
+To run the isolated API contract, install the backend's locked requirements into a separate Python environment, then run `python scripts/local_api_smoke.py --backend ../../devguard-ai-backend --python /path/to/venv/bin/python --flutter` from this directory. The pinned backend revision is recorded in the workflow. Omit `--flutter` for the Python HTTP checks only.

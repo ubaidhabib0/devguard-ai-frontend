@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   validate:
@@ -34,8 +34,36 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze
           flutter test
+      - name: Test development packaging and integrity checks
+        run: python3 -m unittest discover -s mobile/scripts/tests -v
+  contract:
+    name: Real HTTP and Flutter API contract (isolated backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: ubaidhabib0/devguard-ai-backend
+          ref: 1ffa713347b9a67de2f135e132de03801da6e3d7
+          path: backend-contract
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: "3.50.3"
+      - run: python -m pip install --require-hashes -r backend-contract/requirements.txt
+      - run: flutter pub get --enforce-lockfile
+        working-directory: mobile
+      - name: Execute real TCP API and app transport workflows
+        run: python mobile/scripts/local_api_smoke.py --backend backend-contract --flutter
   flutter:
-    needs: validate
+    needs: [validate, contract]
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +102,7 @@ jobs:
         run: |
           case "${{ matrix.target }}" in
             ios) flutter build ios --release --no-codesign ;;
-            apk) flutter build apk --release ;;
+            apk) flutter build apk --release && flutter build appbundle --release ;;
             *) flutter build "${{ matrix.target }}" --release --dart-define=DEVGUARD_DIRECT_DESKTOP_BILLING=true ;;
           esac
       - name: Verify Android package signature
@@ -84,15 +112,44 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           test -n "$signer"
           "$signer" verify --verbose mobile/build/app/outputs/flutter-apk/app-release.apk
+          jarsigner -J-Duser.language=en -J-Duser.country=US -verify mobile/build/app/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/aab-signature.log"
+          grep -F 'jar verified.' "$RUNNER_TEMP/aab-signature.log"
       - name: Package development build and SHA-256 checksum
         shell: bash
         run: python mobile/scripts/package_candidate.py "${{ matrix.target }}"
-      - name: Archive development candidate
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: devguard-${{ matrix.target }}-development
-          path: mobile/dist/
-          if-no-files-found: error
+      - name: Verify development MSI installs and uninstalls on Windows
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Resolve-Path 'mobile/dist/devguard-windows-development.msi').Path
+          $installDir = Join-Path $env:ProgramFiles 'UBIX/DevGuard AI Development'
+          if (Test-Path $installDir) { throw 'Unexpected existing development installation' }
+          $installed = $false
+          try {
+            $process = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "MSI installation failed ($($process.ExitCode))" }
+            $installed = $true
+            if (!(Test-Path (Join-Path $installDir 'ubix_devguard_ai.exe'))) { throw 'Missing installed application' }
+            if (!(Test-Path (Join-Path $installDir 'flutter_windows.dll'))) { throw 'Missing installed Flutter runtime' }
+          } finally {
+            if ($installed) {
+              $process = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
+              if ($process.ExitCode -ne 0 -or (Test-Path (Join-Path $installDir 'ubix_devguard_ai.exe'))) {
+                throw 'MSI uninstallation failed'
+              }
+            }
+          }
+      - name: Verify Debian package contents
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          staged=$(mktemp -d)
+          trap 'rm -rf "$staged"' EXIT
+          dpkg-deb --extract mobile/dist/devguard-linux-development.deb "$staged"
+          test -x "$staged/usr/bin/ubix-devguard-ai-development"
+          test -x "$staged/opt/ubix/devguard-ai-development/bundle/ubix_devguard_ai"
       - name: Native Linux integration test
         if: matrix.target == 'linux'
         timeout-minutes: 15
@@ -120,6 +177,16 @@ jobs:
         timeout-minutes: 45
         shell: bash
         run: bash mobile/scripts/ios_smoke.sh
+      - name: Rehash packages after native integration tests
+        shell: bash
+        run: python mobile/scripts/package_candidate.py "${{ matrix.target }}" --verify
+      - name: Archive development candidate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: devguard-${{ matrix.target }}-development
+          path: mobile/dist/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload emulator diagnostics on failure
         if: failure() && (matrix.target == 'apk' || matrix.target == 'ios')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -129,3 +196,29 @@ jobs:
             ${{ runner.temp }}/devguard-emulator.log
             ${{ runner.temp }}/devguard-ios-diagnostics/
           if-no-files-found: ignore
+
+  release-index:
+    name: Verify the complete development artifact set
+    needs: flutter
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: devguard-*-development
+          path: candidate-artifacts
+          merge-multiple: false
+      - name: Verify the five independently downloaded platform artifacts
+        run: python mobile/scripts/verify_release_set.py candidate-artifacts release-candidate-index.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: devguard-development-release-index
+          path: release-candidate-index.json
+          if-no-files-found: error
+          retention-days: 14
