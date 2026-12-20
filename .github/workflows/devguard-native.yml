@@ -14,7 +14,9 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve evidence from an active cross-platform release-candidate run.
+  # A newer commit queues its own validation instead of mixing revisions.
+  cancel-in-progress: false
 jobs:
   validate:
     runs-on: ubuntu-latest

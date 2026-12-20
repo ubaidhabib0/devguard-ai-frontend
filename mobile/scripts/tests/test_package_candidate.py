@@ -61,6 +61,35 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Checksum verification failed"):
             candidate.verify(self.root, "windows")
 
+    def test_wix_sidecars_stay_out_of_distributable_artifacts(self):
+        self.put("build/windows/x64/runner/Release/ubix_devguard_ai.exe")
+        executables = {}
+        for name in ("heat", "candle", "light"):
+            executables[name + ".exe"] = str(self.put("tools/" + name + ".exe"))
+        linker_outputs = []
+
+        def run(args, *, check):
+            self.assertTrue(check)
+            tool = Path(args[0]).stem
+            output = Path(args[args.index("-out") + 1])
+            if tool == "heat":
+                output.write_text(
+                    '<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">'
+                    '<Fragment><File Source="$(var.BundlePath)/ubix_devguard_ai.exe"/>'
+                    '</Fragment></Wix>', encoding="utf-8")
+            elif tool == "light":
+                output.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1") + b"fixture")
+                sidecar = output.with_suffix(".wixpdb")
+                sidecar.write_bytes(b"debug database fixture")
+                linker_outputs.append(sidecar)
+
+        with patch.object(candidate.shutil, "which", side_effect=executables.get), patch.object(candidate.subprocess, "run", side_effect=run):
+            candidate.package(self.root, "windows")
+        candidate.verify(self.root, "windows")
+        self.assertEqual(len(linker_outputs), 1)
+        self.assertFalse(linker_outputs[0].exists())
+        self.assertFalse(any((self.root / "dist").glob("*.wixpdb")))
+
     def test_complete_release_index_and_wrong_revision_detection(self):
         root = self.root / "artifacts"
         root.mkdir()

@@ -124,11 +124,16 @@ def windows_msi(bundle, output, release):
         for source in (product, files):
             subprocess.run([tool("candle"), "-arch", "x64", f"-dBundlePath={bundle}",
                             "-out", str(source.with_suffix(".wixobj")), str(source)], check=True)
-        subprocess.run([tool("light"), "-out", str(output),
+        # Light emits an adjacent WiX debug database by default. Keep all
+        # linker output in the temporary staging directory and promote only
+        # the validated MSI, not compiler or linker intermediate files.
+        compiled = staging / output.name
+        subprocess.run([tool("light"), "-out", str(compiled),
                         str(product.with_suffix(".wixobj")), str(files.with_suffix(".wixobj"))], check=True)
-    with output.open("rb") as stream:
-        if stream.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
-            raise ValueError("WiX did not produce an MSI compound document")
+        with compiled.open("rb") as stream:
+            if stream.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
+                raise ValueError("WiX did not produce an MSI compound document")
+        shutil.copy2(compiled, output)
 
 
 def mac_dmg(source, output):
@@ -197,8 +202,11 @@ def verify(root, target, out=None):
     release, number = version(root)
     expected = TARGETS[target]
     entries = {"build-info.json", *expected, *(f"{name}.sha256" for name in expected)}
-    if out.is_symlink() or set(p.name for p in out.iterdir()) != entries:
-        raise ValueError("Unexpected or missing artifact files")
+    if out.is_symlink() or not out.is_dir():
+        raise ValueError("Unexpected or missing artifact directory")
+    actual = {p.name for p in out.iterdir()}
+    if actual != entries:
+        raise ValueError(f"Unexpected or missing artifact files: extra={sorted(actual - entries)}, missing={sorted(entries - actual)}")
     if any(not p.is_file() or p.is_symlink() for p in out.iterdir()):
         raise ValueError("Artifact entries must be regular files")
     info = json.loads((out / "build-info.json").read_text(encoding="utf-8"))
