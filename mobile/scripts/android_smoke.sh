@@ -5,10 +5,15 @@ export ANDROID_AVD_HOME="$RUNNER_TEMP/devguard-avd"
 mkdir -p "$ANDROID_AVD_HOME"
 test -e /dev/kvm
 sudo chmod 666 /dev/kvm
+sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+test -d "$sdk_root"
+manager=$(find "$sdk_root/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+test -n "$manager"
+export PATH="$(dirname "$manager"):$sdk_root/emulator:$sdk_root/platform-tools:$PATH"
 image='system-images;android-35;google_apis;x86_64'
-sdkmanager --install "$image"
+sdkmanager --sdk_root="$sdk_root" --install "emulator" "platform-tools" "$image"
 printf 'no\n' | avdmanager create avd -n devguard-ci -k "$image" --force
-emulator -avd devguard-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/devguard-emulator.log" 2>&1 &
+emulator -port 5554 -avd devguard-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/devguard-emulator.log" 2>&1 &
 emulator_pid=$!
 trap 'adb -s emulator-5554 emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
 timeout 240 adb -s emulator-5554 wait-for-device
