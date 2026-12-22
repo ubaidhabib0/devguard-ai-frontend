@@ -181,7 +181,12 @@ test("password change validates confirmation, posts only required fields and cle
   await form.getByLabel("Confirm new password").fill("replacement-fixture-password");
   await form.getByRole("button",{name:"Change password"}).click();
   await expect(page.getByRole("dialog").getByRole("heading",{name:"Sign in to DevGuard"})).toBeVisible();
-  await expect(page.getByRole("heading",{name:"Account security"})).toHaveCount(0);
+  // The public sign-in gate retains the route heading. The protected
+  // account forms, profile identity and password inputs must be unmounted.
+  await expect(page.locator(".identity-grid")).toHaveCount(0);
+  await expect(page.locator(".user-name")).toHaveCount(0);
+  await expect(page.locator("main input[type=password]")).toHaveCount(0);
+  await expect(page.locator("main .gate")).toContainText("Sign in");
   expect(attempts).toBe(1);
 });
 
