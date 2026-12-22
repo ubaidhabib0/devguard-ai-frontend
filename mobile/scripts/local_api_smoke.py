@@ -85,7 +85,13 @@ def smoke(origin, archive):
     request("/auth/native/logout-all", method="POST", token=token, status=204)
     request("/auth/me", token=token, status=401)
     assert request("/auth/me", token=other)
-    print("PASS: real HTTP health, registration, login, authorization, ZIP worker, PDF, history, billing disabled, password change and revocation.", flush=True)
+    token = request("/auth/login", method="POST", data={**owner, "password": replacement})["access_token"]
+    request("/auth/delete-account", method="POST", token=token,
+            data={"current_password": replacement, "confirmation": "DELETE"}, status=204)
+    request("/auth/me", token=token, status=401)
+    request("/auth/login", method="POST", data={**owner, "password": replacement}, status=401)
+    assert request("/auth/me", token=other)
+    print("PASS: real HTTP health, registration, login, authorization, ZIP worker, PDF, history, billing disabled, password change, revocation and eligible account deletion.", flush=True)
 
 
 def main():
@@ -110,7 +116,8 @@ def main():
                if not key.startswith(("STRIPE_", "SAFEPAY_", "SHIELD_"))}
         env.update(DATABASE_URL=f"sqlite:///{temp / 'contract.db'}",
                    DEVGUARD_ENV="test", JWT_SECRET=secrets.token_urlsafe(48), PUBLIC_ORIGIN=origin,
-                   BILLING_PROVIDER="unconfigured", WEB_RISK_API_KEY="", SAFEPAY_LIVE_ENABLED="false")
+                   BILLING_PROVIDER="unconfigured", WEB_RISK_API_KEY="", SAFEPAY_LIVE_ENABLED="false",
+                   DEVGUARD_ACCOUNT_DELETION_ENABLED="true")
         subprocess.run([python, "-c", "from app.db import Base, engine; Base.metadata.create_all(engine)"],
                        cwd=backend, env=env, check=True, timeout=60)
         archive = temp / "fixture.zip"

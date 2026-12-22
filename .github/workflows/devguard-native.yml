@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: ubaidhabib0/devguard-ai-backend
-          ref: 1ffa713347b9a67de2f135e132de03801da6e3d7
+          ref: bd526ca9f04d475d4f54ea3be3328f414fc3a6a8
           path: backend-contract
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1

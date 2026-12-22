@@ -11,7 +11,8 @@ Registration sends a name, email address and password to the DevGuard backend
 over HTTPS. The backend stores a password hash rather than the raw password.
 The native app keeps its bearer token in memory; it does not persist the token in
 local files. The server holds account and session-version records and can revoke
-sessions. Account access and security operations are subject to request limits.
+sessions. A separately labelled staging build checks the designated staging
+service before sending data and is intended only for synthetic accounts. Account access and security operations are subject to request limits.
 
 ## Assessments and reports
 
@@ -42,8 +43,12 @@ and merchant configuration must be confirmed before production distribution.
 
 ## Retention, rights and support
 
-An approved account deletion/export/request procedure, retention timetable
-(including billing obligations), contact details and processor list are
-outstanding release requirements. Do not claim deletion is implemented until
-the end-to-end workflow and legal review are complete. Do not disclose account
+The candidate has an opt-in, password-confirmed deletion operation for
+eligible unbilled accounts and their owned server-side assessments. It is
+disabled by default. Accounts with billing history, administrative access or
+active scans are blocked; the operator must assess applicable retention and
+cancellation obligations. Exported local files are not removed, and backup
+or third-party records are not automatically purged. Reviewed closure,
+recovery, export/request procedures, a retention timetable, contact details
+and processor list remain outstanding release requirements. Do not disclose account
 credentials or reports through public GitHub issues.

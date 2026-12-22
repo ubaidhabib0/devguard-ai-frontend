@@ -15,6 +15,7 @@ class FixtureApi extends DevGuardApi {
   String? requestedStatus;
   int uploads = 0;
   int revocations = 0;
+  final List<List<String>> deletions = [];
   final List<List<String>> passwordChanges = [];
   final List<String> pdfRequests = [];
   String? loginEmail;
@@ -67,6 +68,12 @@ class FixtureApi extends DevGuardApi {
   @override
   Future<void> changePassword(String current, String replacement) async {
     passwordChanges.add([current, replacement]);
+    clearSession();
+  }
+
+  @override
+  Future<void> deleteAccount(String current, String confirmation) async {
+    deletions.add([current, confirmation]);
     clearSession();
   }
 
@@ -279,6 +286,56 @@ void main() {
     await tester.tap(submit);
     await finishFrames(tester);
     expect(api.passwordChanges, [['synthetic-password', 'replacement-password']]);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('account deletion requires password and typed confirmation', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FixtureApi();
+    await tester.pumpWidget(DevGuardApp(api: api, files: FixtureFiles()));
+    await tester.enterText(find.byKey(const Key('email')), 'fixture@example.org');
+    await tester.enterText(find.byKey(const Key('password')), 'synthetic-password');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await finishFrames(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Account'));
+    await finishFrames(tester);
+    final delete = find.byKey(const Key('delete-account'));
+    await tester.ensureVisible(delete);
+    await tester.tap(delete);
+    await finishFrames(tester);
+    final submit = find.byKey(const Key('submit-account-deletion'));
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.text('Cancel'));
+    await finishFrames(tester);
+    expect(api.deletions, isEmpty);
+    await tester.ensureVisible(delete);
+    await tester.tap(delete);
+    await finishFrames(tester);
+    await tester.ensureVisible(find.byKey(const Key('delete-password')));
+    await tester.enterText(find.byKey(const Key('delete-password')), 'synthetic-password');
+    await tester.ensureVisible(find.byKey(const Key('delete-confirmation')));
+    await tester.enterText(find.byKey(const Key('delete-confirmation')), 'DELETE');
+    await finishFrames(tester);
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await finishFrames(tester);
+    expect(api.deletions, [['synthetic-password', 'DELETE']]);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('staging mode is clearly labelled on the login page', (tester) async {
+    final api = DevGuardApi(target: ApiTarget.build(staging: true, stagingOrigin: 'https://staging.example.org'));
+    await tester.pumpWidget(DevGuardApp(api: api, files: FixtureFiles()));
+    expect(find.byKey(const Key('staging-banner')), findsOneWidget);
+    expect(find.text('STAGING — synthetic data only • Payments disabled'), findsOneWidget);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

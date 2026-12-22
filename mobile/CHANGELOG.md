@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.3.1+4 — development candidate (not released)
+## 0.3.2+5 — development candidate (not released)
+
+- Added separate build-time HTTPS staging mode with an anonymous backend identity check before any account data leaves the client, a persistent staging label, and no desktop checkout link.
+- Added password-confirmed self-deletion for eligible unbilled accounts. Disabled by default on the backend; linked billing and administrative accounts require operator-reviewed closure.
+- Added transport, UI and real HTTP regressions and documented the isolated staging device acceptance process.
+- No production deployment or payment changes.
+
+## 0.3.1+4 — verified development candidate (not a production release)
 
 - Added current-password-confirmed account password changes, backed by the
   independent native-session API candidate; successful changes revoke sessions.
@@ -22,4 +29,4 @@
 - Five platform builds and native integration smoke tests passed in
   [run 50666959756](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/runs/50666959756).
 
-No public production v1.0.0 release has been authorized by this changelog.
+The 0.3.1+4 candidate passed all eight jobs and all nine package checks in [run 50675002213](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/runs/50675002213). No public production v1.0.0 release has been authorized by this changelog.

@@ -16,8 +16,8 @@ class LoopbackClient extends http.BaseClient {
     if (request.url.origin != devguardOrigin) {
       throw StateError('Unexpected API origin');
     }
-    // Only this test adapter rewrites the trusted client origin. The shipped
-    // DevGuardApi retains its HTTPS origin and does not allow custom servers.
+    // Only this test adapter rewrites the trusted client origin. Normal
+    // DevGuardApi builds retain their HTTPS origin; staging is build-time only.
     final outgoing = http.Request(request.method, Uri(
       scheme: 'http', host: '127.0.0.1', port: port,
       path: request.url.path, queryParameters: request.url.hasQuery ? request.url.queryParameters : null,
@@ -83,6 +83,11 @@ void main() {
     await owner.login(email, replacement);
     await owner.revokeAllSessions();
     expect(owner.signedIn, false);
+    expect(await other.profile(), isNotEmpty);
+    await owner.login(email, replacement);
+    await owner.deleteAccount(replacement, 'DELETE');
+    expect(owner.signedIn, false);
+    await expectLater(owner.login(email, replacement), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 401)));
     expect(await other.profile(), isNotEmpty);
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

@@ -7,6 +7,35 @@ import 'package:http/http.dart' as http;
 /// Fixed, trusted production API; never include server keys in client builds.
 const devguardOrigin = 'https://devguard-ai-backend-ylat.onrender.com';
 
+/// Staging is a separate build, never a runtime server picker. Normal builds
+/// keep their exact existing origin. Test clients may inject an ApiTarget.
+class ApiTarget {
+  const ApiTarget._(this.origin, this.isStaging);
+  static const production = ApiTarget._(devguardOrigin, false);
+  final String origin;
+  final bool isStaging;
+
+  factory ApiTarget.build({bool staging = const bool.fromEnvironment('DEVGUARD_STAGING'),
+    String stagingOrigin = const String.fromEnvironment('DEVGUARD_STAGING_ORIGIN')}) {
+    if (!staging) {
+      if (stagingOrigin.isNotEmpty) {
+        throw ArgumentError('A staging origin requires an explicit staging build.');
+      }
+      return production;
+    }
+    final uri = Uri.tryParse(stagingOrigin);
+    if (uri == null || uri.scheme != 'https' || !uri.hasAuthority ||
+        !RegExp(r'^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$').hasMatch(uri.host) ||
+        uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+        (uri.path.isNotEmpty && uri.path != '/') || uri.port != 443 ||
+        uri.host == Uri.parse(devguardOrigin).host ||
+        uri.host == 'devguard-ai-frontend-seven.vercel.app') {
+      throw ArgumentError('A staging build requires a separate HTTPS origin.');
+    }
+    return ApiTarget._(uri.origin, true);
+  }
+}
+
 typedef Json = Map<String, dynamic>;
 
 class ApiFailure implements Exception {
@@ -35,8 +64,11 @@ List<Json> objects(dynamic value) =>
     value is List ? value.whereType<Json>().toList(growable: false) : [];
 
 class DevGuardApi {
-  DevGuardApi({http.Client? client}) : _client = client ?? http.Client();
+  DevGuardApi({http.Client? client, ApiTarget? target})
+    : _target = target ?? ApiTarget.build(), _client = client ?? http.Client();
   final http.Client _client;
+  final ApiTarget _target;
+  bool get isStaging => _target.isStaging;
   String? _token;
   int _sessionGeneration = 0;
   bool get signedIn => _token != null;
@@ -85,13 +117,30 @@ class DevGuardApi {
     bool authenticated = false,
     Uint8List? archive,
     bool pdf = false,
+    bool checkStaging = true,
+    int? expectedStatus,
   }) async {
     final token = _token;
     final generation = _sessionGeneration;
     if (authenticated && token == null) {
       throw const ApiFailure(401, 'Sign in to continue.');
     }
-    final uri = Uri.parse(devguardOrigin).replace(
+    if (isStaging && checkStaging) {
+      // Before sending any credentials, bearer or payload, require a proof
+      // from the same immutable HTTPS origin. The proof itself is anonymous;
+      // missing, redirected or non-staging responses fail closed.
+      try {
+        final raw = await _requestBytes('GET', '/environment', checkStaging: false);
+        final proof = object(jsonDecode(utf8.decode(raw)));
+        if (proof['environment'] != 'staging' || proof['payments_disabled'] != true) {
+          throw const ApiFailure(503, 'Staging identity could not be verified.');
+        }
+      } catch (_) {
+        throw const ApiFailure(503, 'Staging identity could not be verified. No account data was sent.');
+      }
+      _requireCurrentSession(generation);
+    }
+    final uri = Uri.parse(_target.origin).replace(
       path: '/api/v1$path',
       queryParameters: query,
     );
@@ -119,6 +168,10 @@ class DevGuardApi {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         await response.stream.listen((_) {}).cancel();
         throw ApiFailure(response.statusCode, _message(response.statusCode));
+      }
+      if (expectedStatus != null && response.statusCode != expectedStatus) {
+        await response.stream.listen((_) {}).cancel();
+        throw const ApiFailure(502, 'DevGuard returned an unexpected confirmation.');
       }
       if (response.statusCode == 204) {
         if (pdf) {
@@ -239,6 +292,30 @@ class DevGuardApi {
       }
       if (error.status == 403) {
         throw const ApiFailure(403, 'Current password incorrect or password change not permitted.');
+      }
+      rethrow;
+    }
+    _requireCurrentSession(generation);
+    clearSession();
+  }
+
+  Future<void> deleteAccount(String current, String confirmation) async {
+    if (current.isEmpty || current.length > 128 || confirmation != 'DELETE') {
+      throw const ApiFailure(422, 'Enter your current password and type DELETE.');
+    }
+    final generation = _sessionGeneration;
+    try {
+      await _requestBytes('POST', '/auth/delete-account', authenticated: true, expectedStatus: 204,
+        data: {'current_password': current, 'confirmation': confirmation});
+    } on ApiFailure catch (error) {
+      if (error.status == 404 || error.status == 405 || error.status == 503) {
+        throw const ApiFailure(503, 'Account deletion is not enabled. Contact the service operator.');
+      }
+      if (error.status == 409) {
+        throw const ApiFailure(409, 'Wait for active scans to finish. Accounts with billing history or administrative access require operator-reviewed closure.');
+      }
+      if (error.status == 403) {
+        throw const ApiFailure(403, 'Current password incorrect or account deletion not permitted.');
       }
       rethrow;
     }

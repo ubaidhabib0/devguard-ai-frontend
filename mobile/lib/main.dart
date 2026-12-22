@@ -33,7 +33,16 @@ class DevGuardApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'UBIX DevGuard AI',
+    title: api.isStaging ? 'UBIX DevGuard AI — STAGING' : 'UBIX DevGuard AI',
+    builder: api.isStaging ? (context, child) => Column(children: [
+      Material(color: orange, child: SafeArea(bottom: false, child: Container(
+        key: const Key('staging-banner'), width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: const Text('STAGING — synthetic data only • Payments disabled',
+          textAlign: TextAlign.center, style: TextStyle(color: navy, fontWeight: FontWeight.w800)),
+      ))),
+      Expanded(child: child ?? const SizedBox.shrink()),
+    ]) : null,
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
@@ -225,8 +234,33 @@ class _WorkspaceState extends State<Workspace> {
     }
   }
 
+  Future<void> deleteAccount() async {
+    if (loading || profile == null) return;
+    final epoch = sessionEpoch;
+    final credentials = await showDialog<(String, String)>(
+      context: context, builder: (_) => const AccountDeletionDialog(),
+    );
+    if (!mounted || credentials == null || epoch != sessionEpoch ||
+        loading || profile == null) {
+      return;
+    }
+    setState(() { loading = true; message = null; });
+    try {
+      await api.deleteAccount(credentials.$1, credentials.$2);
+      if (!mounted || epoch != sessionEpoch) return;
+      signOut();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Account deleted.')),
+      );
+    } catch (error) {
+      if (mounted && epoch == sessionEpoch) fail(error);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
   Future<void> openBillingPage() async {
-    if (!showDesktopBilling || loading) return;
+    if (!showDesktopBilling || api.isStaging || loading) return;
     try {
       final opened = await launchUrl(billingPage, mode: LaunchMode.externalApplication);
       if (!opened) throw const ApiFailure(0, 'Could not open the DevGuard web workspace.');
@@ -887,7 +921,8 @@ class _WorkspaceState extends State<Workspace> {
         ],
       ],
       const SizedBox(height: 12),
-      if (showDesktopBilling) ...[
+      if (api.isStaging) const Text('Payments are disabled in staging.', style: TextStyle(color: muted))
+      else if (showDesktopBilling) ...[
         const Text('Manage your account in the official web workspace. The browser requires its own sign-in.', style: TextStyle(color: muted)),
         const SizedBox(height: 10),
         OutlinedButton.icon(onPressed: loading ? null : openBillingPage, icon: const Icon(Icons.open_in_new), label: const Text('Open billing workspace')),
@@ -909,6 +944,14 @@ class _WorkspaceState extends State<Workspace> {
       OutlinedButton.icon(key: const Key('change-password'), onPressed: loading ? null : changePassword, icon: const Icon(Icons.lock_outline), label: const Text('Change password')),
       const SizedBox(height: 8),
       const Text('Requires your current password and signs out all devices.', style: TextStyle(color: muted, fontSize: 12)),
+      const SizedBox(height: 18),
+      const Divider(),
+      const SizedBox(height: 8),
+      const Text('Account deletion', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+      const Text('Permanently deletes an eligible unbilled account and its server-side assessments. Billing-linked accounts require operator review.', style: TextStyle(color: muted)),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(key: const Key('delete-account'), onPressed: loading ? null : deleteAccount,
+        icon: const Icon(Icons.delete_outline, color: coral), label: const Text('Delete account', style: TextStyle(color: coral))),
 
     ])),
   ]);
@@ -965,6 +1008,53 @@ class _PasswordChangeDialogState extends State<PasswordChangeDialog> {
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
       FilledButton(key: const Key('submit-password-change'), onPressed: submit, child: const Text('Change password')),
+    ],
+  );
+}
+
+class AccountDeletionDialog extends StatefulWidget {
+  const AccountDeletionDialog({super.key});
+  @override
+  State<AccountDeletionDialog> createState() => _AccountDeletionDialogState();
+}
+
+class _AccountDeletionDialogState extends State<AccountDeletionDialog> {
+  final password = TextEditingController();
+  final confirmation = TextEditingController();
+
+  @override
+  void dispose() {
+    password.dispose();
+    confirmation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Permanently delete account?'),
+    scrollable: true,
+    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Your account and server-side reports will be removed if eligible. Download any reports you need first. Saved local files are not deleted. This cannot be undone.'),
+      const SizedBox(height: 16),
+      TextField(key: const Key('delete-password'), controller: password, obscureText: true,
+        autocorrect: false, enableSuggestions: false,
+        inputFormatters: [LengthLimitingTextInputFormatter(128)],
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(labelText: 'Current password')),
+      const SizedBox(height: 12),
+      TextField(key: const Key('delete-confirmation'), controller: confirmation,
+        autocorrect: false, enableSuggestions: false,
+        inputFormatters: [LengthLimitingTextInputFormatter(6)],
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(labelText: 'Type DELETE to confirm')),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(key: const Key('submit-account-deletion'),
+        style: FilledButton.styleFrom(backgroundColor: coral),
+        onPressed: password.text.isNotEmpty && confirmation.text == 'DELETE'
+          ? () => Navigator.pop(context, (password.text, confirmation.text)) : null,
+        child: const Text('Permanently delete')),
     ],
   );
 }

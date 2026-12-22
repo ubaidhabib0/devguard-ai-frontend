@@ -216,4 +216,81 @@ void main() {
     expect(api.signedIn, true);
   });
 
+  test('staging origin is explicit, HTTPS-only and cannot select production', () {
+    expect(ApiTarget.build().origin, devguardOrigin);
+    for (final origin in ['', 'http://staging.example.org', devguardOrigin,
+      'https://devguard-ai-frontend-seven.vercel.app', 'https://user@staging.example.org',
+      'https://staging.example.org/api', 'https://staging.example.org:444',
+      'https://staging.example.org?secret=fixture', 'https://staging.example.org#fragment']) {
+      expect(() => ApiTarget.build(staging: true, stagingOrigin: origin), throwsArgumentError);
+    }
+    expect(() => ApiTarget.build(staging: false, stagingOrigin: 'https://staging.example.org'), throwsArgumentError);
+    expect(ApiTarget.build(staging: true, stagingOrigin: 'https://staging.example.org/').origin,
+      'https://staging.example.org');
+  });
+
+  test('staging proof prevents account data from reaching a wrong backend', () async {
+    var mode = 'production';
+    var credentialRequests = 0;
+    final api = DevGuardApi(target: ApiTarget.build(staging: true, stagingOrigin: 'https://staging.example.org'),
+      client: MockClient((request) async {
+        expect(request.url.origin, 'https://staging.example.org');
+        expect(request.followRedirects, false);
+        if (request.url.path.endsWith('/environment')) {
+          expect(request.headers.containsKey('Authorization'), false);
+          expect(request.body, isEmpty);
+          if (mode == 'redirect') return http.Response('', 302, headers: {'location': devguardOrigin});
+          return jsonResponse({'environment': mode, 'payments_disabled': mode == 'staging'});
+        }
+        credentialRequests++;
+        if (request.url.path.endsWith('/login')) {
+          expect(request.body, contains('fixture-password'));
+          return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+        }
+        return jsonResponse(profile());
+      }));
+    addTearDown(api.dispose);
+    await expectLater(api.login('test@example.org', 'fixture-password'), throwsA(isA<ApiFailure>()));
+    expect(credentialRequests, 0);
+    mode = 'redirect';
+    await expectLater(api.register('Fixture', 'test@example.org', 'fixture-password'), throwsA(isA<ApiFailure>()));
+    expect(credentialRequests, 0);
+    mode = 'staging';
+    await api.login('test@example.org', 'fixture-password');
+    expect(credentialRequests, 2);
+    mode = 'production';
+    await expectLater(api.overview(), throwsA(isA<ApiFailure>()));
+    expect(credentialRequests, 2);
+  });
+
+  test('account deletion requires explicit confirmation and only clears session on 204', () async {
+    var status = 409;
+    var attempts = 0;
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+      }
+      if (request.url.path.endsWith('/me')) return jsonResponse(profile());
+      expect(request.url.path, '/api/v1/auth/delete-account');
+      expect(request.method, 'POST');
+      expect(request.headers['Authorization'], 'Bearer fixture');
+      expect(jsonDecode(request.body), {'current_password': 'fixture', 'confirmation': 'DELETE'});
+      attempts++;
+      return http.Response('', status);
+    }));
+    addTearDown(api.dispose);
+    await api.login('test@example.org', 'fixture');
+    await expectLater(api.deleteAccount('fixture', 'cancel'), throwsA(isA<ApiFailure>()));
+    expect(attempts, 0);
+    for (final code in [409, 503, 200]) {
+      status = code;
+      await expectLater(api.deleteAccount('fixture', 'DELETE'), throwsA(isA<ApiFailure>()));
+      expect(api.signedIn, true);
+    }
+    status = 204;
+    await api.deleteAccount('fixture', 'DELETE');
+    expect(api.signedIn, false);
+    expect(attempts, 4);
+  });
+
 }
