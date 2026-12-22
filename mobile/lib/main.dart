@@ -260,6 +260,19 @@ class _WorkspaceState extends State<Workspace> {
     }
   }
 
+  Future<void> openIdentity() async {
+    if (loading || profile == null) return;
+    final epoch = sessionEpoch;
+    await showDialog<void>(context: context, barrierDismissible: false,
+      builder: (_) => IdentityDialog(api: api));
+    if (!mounted || epoch != sessionEpoch) return;
+    if (!api.signedIn) {
+      signOut();
+    } else {
+      await refreshAccount();
+    }
+  }
+
   Future<void> changeClosure(bool withdraw) async {
     if (loading || profile == null) return;
     final epoch = sessionEpoch;
@@ -987,6 +1000,9 @@ class _WorkspaceState extends State<Workspace> {
       const SizedBox(height: 18),
       const Divider(),
       const SizedBox(height: 8),
+      OutlinedButton.icon(key: const Key('identity-security'), onPressed: loading ? null : openIdentity,
+        icon: const Icon(Icons.verified_user_outlined), label: const Text('Email verification & two-factor authentication')),
+      const SizedBox(height: 12),
       const Text('Account deletion', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       const Text('Permanently deletes an eligible unbilled account and its server-side assessments. Billing-linked accounts require operator review.', style: TextStyle(color: muted)),
       const SizedBox(height: 10),
@@ -1164,6 +1180,129 @@ class _ClosureRequestDialogState extends State<ClosureRequestDialog> {
   );
 }
 
+class IdentityDialog extends StatefulWidget {
+  const IdentityDialog({super.key, required this.api});
+  final DevGuardApi api;
+  @override
+  State<IdentityDialog> createState() => _IdentityDialogState();
+}
+
+class _IdentityDialogState extends State<IdentityDialog> {
+  Json? status;
+  String? error;
+  String? message;
+  String? secret;
+  List<String> backup = [];
+  bool emailRequested = false;
+  bool busy = false;
+  final emailCode = TextEditingController();
+  final password = TextEditingController();
+  final factor = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void dispose() {
+    emailCode.dispose(); password.dispose(); factor.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(Future<void> Function() task) async {
+    if (busy) return;
+    setState(() { busy = true; error = null; message = null; });
+    try {
+      await task();
+    } catch (e) {
+      if (mounted) setState(() => error = e is ApiFailure ? e.message : 'Security settings could not be updated.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> load() => run(() async {
+    final result = await widget.api.identityStatus();
+    if (mounted) setState(() => status = result);
+  });
+
+  Widget field(String label, TextEditingController controller, String key, int max, {bool obscure = true}) =>
+    Padding(padding: const EdgeInsets.only(top: 10), child: TextField(
+      key: Key(key), controller: controller, obscureText: obscure, enabled: !busy,
+      autocorrect: false, enableSuggestions: false, inputFormatters: [LengthLimitingTextInputFormatter(max)],
+      decoration: InputDecoration(labelText: label)));
+
+  @override
+  Widget build(BuildContext context) {
+    final verified = status?['email_verified'] == true;
+    final enabled = status?['mfa_enabled'] == true;
+    final enrollment = status?['mfa_enrollment_available'] == true;
+    return AlertDialog(
+      title: const Text('Account security'),
+      scrollable: true,
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (busy) const LinearProgressIndicator(),
+        if (backup.isNotEmpty) ...[
+          const Text('Authenticator enabled. Save these single-use backup codes privately before continuing. You must sign in again.'),
+          const SizedBox(height: 12),
+          SelectableText(backup.join('\n'), key: const Key('mfa-backup-codes')),
+          const Text('The codes are only displayed once.', style: TextStyle(color: muted)),
+        ] else if (status != null && widget.api.signedIn) ...[
+          Text(verified ? 'Email verified' : 'Email not verified', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (!verified && status?['email_verification_available'] == true) ...[
+            TextButton(key: const Key('send-verification'), onPressed: busy ? null : () => run(() async {
+              await widget.api.startEmailVerification();
+              if (mounted) setState(() { emailRequested = true; message = 'If eligible, check your email for the verification code.'; });
+            }), child: const Text('Send verification code')),
+            if (emailRequested) ...[
+              field('Email verification code', emailCode, 'email-verification-code', 43),
+              FilledButton(key: const Key('verify-email'), onPressed: busy ? null : () => run(() async {
+                await widget.api.finishEmailVerification(emailCode.text.trim());
+                final result = await widget.api.identityStatus();
+                if (mounted) setState(() { status = result; emailCode.clear(); emailRequested = false; message = 'Email verified.'; });
+              }), child: const Text('Verify email')),
+            ],
+          ] else if (!verified) const Text('Email delivery is not configured.', style: TextStyle(color: muted)),
+          const Divider(height: 30),
+          Text(enabled ? 'Authenticator enabled' : 'Authenticator not enabled', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (enabled) Text('Backup codes remaining: ${status?['backup_codes_remaining'] ?? 0}'),
+          if (enabled || enrollment) ...[
+            field('Current password', password, 'mfa-password', 128),
+            if (!enabled && secret == null)
+              FilledButton(key: const Key('start-mfa'), onPressed: busy ? null : () => run(() async {
+                final result = await widget.api.startMfa(password.text);
+                if (mounted) setState(() => secret = string(result, 'secret'));
+              }), child: const Text('Set up authenticator')),
+            if (secret != null) ...[
+              const Text('Add this setup key to a trusted authenticator app (time-based, 6 digits). Keep it private. Setup expires in 10 minutes.'),
+              SelectableText(secret!, key: const Key('mfa-secret')),
+            ],
+            if (enabled || secret != null) ...[
+              field(enabled ? 'Authenticator or backup code' : 'Six-digit authenticator code', factor, 'mfa-factor', 64),
+              FilledButton(key: const Key('confirm-mfa'), onPressed: busy ? null : () => run(() async {
+                if (enabled) {
+                  await widget.api.disableMfa(password.text, factor.text.trim());
+                  if (mounted) Navigator.pop(context);
+                } else {
+                  final codes = await widget.api.confirmMfa(password.text, factor.text.trim());
+                  if (mounted) setState(() { backup = codes; secret = null; password.clear(); factor.clear(); });
+                }
+              }), child: Text(enabled ? 'Disable authenticator' : 'Enable authenticator')),
+            ],
+          ] else const Text('Authenticator enrollment is not configured.', style: TextStyle(color: muted)),
+        ] else if (!busy && widget.api.signedIn)
+          TextButton(onPressed: load, child: const Text('Retry')),
+        if (message != null) Text(message!, style: const TextStyle(color: mint)),
+        if (error != null) Text(error!, style: const TextStyle(color: coral)),
+      ]),
+      actions: [TextButton(key: const Key('close-identity'), onPressed: busy ? null : () => Navigator.pop(context),
+        child: Text(backup.isNotEmpty ? 'Done — sign in again' : 'Close'))],
+    );
+  }
+}
+
 class RecoveryDialog extends StatefulWidget {
   const RecoveryDialog({super.key, required this.api, required this.initialEmail});
   final DevGuardApi api;
@@ -1255,6 +1394,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final email = TextEditingController();
   final password = TextEditingController();
   final name = TextEditingController();
+  final factor = TextEditingController();
+  bool requiresFactor = false;
   bool register = false;
   bool busy = false;
   bool obscure = true;
@@ -1263,7 +1404,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    email.dispose(); password.dispose(); name.dispose();
+    email.dispose(); password.dispose(); name.dispose(); factor.dispose();
     super.dispose();
   }
 
@@ -1271,8 +1412,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final changed = await showDialog<bool>(context: context, barrierDismissible: false,
       builder: (_) => RecoveryDialog(api: widget.api, initialEmail: email.text));
     if (mounted && changed == true) {
-      password.clear();
-      setState(() { error = null; notice = 'Password reset. Sign in with your new password.'; });
+      password.clear(); factor.clear();
+      setState(() { requiresFactor = false; error = null; notice = 'Password reset. Sign in with your new password.'; });
     }
   }
 
@@ -1282,16 +1423,25 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => error = 'Enter a valid email and password.${register ? " Registration requires a name and at least 12 password characters." : ""}');
       return;
     }
+    if (requiresFactor && factor.text.trim().isEmpty) {
+      setState(() => error = 'Enter your authenticator or unused backup code.');
+      return;
+    }
     final wasRegistering = register;
     setState(() { busy = true; error = null; notice = null; });
     try {
       if (wasRegistering) await widget.api.register(name.text, email.text, password.text);
-      final user = await widget.api.login(email.text, password.text);
+      final user = await widget.api.login(email.text, password.text, mfaCode: requiresFactor ? factor.text.trim() : null);
       if (!mounted) return;
-      password.clear();
+      password.clear(); factor.clear();
       await widget.onLogin(user);
     } catch (e) {
-      if (mounted) setState(() { error = e is ApiFailure ? e.message : 'Unable to sign in. Please retry.'; });
+      if (mounted) setState(() {
+        if (e is ApiFailure && e.status == 428) {
+          requiresFactor = true;
+        }
+        error = e is ApiFailure ? e.message : 'Unable to sign in. Please retry.';
+      });
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1320,6 +1470,10 @@ class _LoginScreenState extends State<LoginScreen> {
               inputFormatters: [LengthLimitingTextInputFormatter(128)], onSubmitted: (_) => submit(),
               decoration: InputDecoration(labelText: 'Password', prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(onPressed: () => setState(() => obscure = !obscure), tooltip: obscure ? 'Show password' : 'Hide password', icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined)))),
+            if (requiresFactor) Padding(padding: const EdgeInsets.only(top: 14), child: TextField(
+              key: const Key('login-mfa-code'), controller: factor, obscureText: true, enabled: !busy,
+              autocorrect: false, enableSuggestions: false, inputFormatters: [LengthLimitingTextInputFormatter(64)],
+              decoration: const InputDecoration(labelText: 'Authenticator or backup code'))),
             if (register) const Padding(padding: EdgeInsets.only(top: 8), child: Text('At least 12 characters.', style: TextStyle(color: muted))),
             if (!register) Align(alignment: Alignment.centerRight, child: TextButton(
               key: const Key('forgot-password'), onPressed: busy ? null : recover, child: const Text('Forgot password?'))),
@@ -1330,7 +1484,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
               : Text(register ? 'Create account' : 'Sign in')),
             const SizedBox(height: 9),
-            TextButton(onPressed: busy ? null : () => setState(() { register = !register; error = null; password.clear(); }),
+            TextButton(onPressed: busy ? null : () => setState(() { register = !register; requiresFactor = false; error = null; password.clear(); factor.clear(); }),
               child: Text(register ? 'Already have an account? Sign in' : 'New to DevGuard? Create an account')),
             const SizedBox(height: 12),
             const Row(children: [

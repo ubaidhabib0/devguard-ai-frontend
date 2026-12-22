@@ -12,7 +12,7 @@ Do not mix packages from different commits or runs.
 | Windows x64 | `devguard-windows-development.msi`, `devguard-windows-development.zip` | Unsigned development package; MSI installs machine-wide and needs administrator permission. |
 | Linux x64 | `devguard-linux-development.deb`, `devguard-linux-development.tar.gz` | Development build; Debian/Ubuntu package or portable bundle, not publisher-signed. |
 | macOS | `devguard-macos-development.dmg`, `devguard-macos-development.zip` | Development app; no verified Developer ID or notarization. |
-| iOS | `devguard-ios-development.zip` | Unsigned device app bundle, not an installable IPA. |
+| iOS | `devguard-ios-unsigned-not-installable.zip` | Unsigned device app bundle, not an installable IPA. |
 
 Before use, extract the GitHub artifact and compare each package's SHA-256
 with its sibling `.sha256` file and the same-run release index. On Linux:

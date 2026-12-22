@@ -1,4 +1,4 @@
-# UBIX DevGuard AI — native client (development 0.3.3)
+# UBIX DevGuard AI — native client (development 0.3.4)
 
 Flutter application for Android, Windows, Linux, macOS and iOS, sharing the
 production DevGuard API and existing user accounts. This is a new development
@@ -35,6 +35,7 @@ network access and macOS user-selected file access. Use `flutter devices` to lis
   credentials or service keys in the app. Errors are sanitized and writes are
   not automatically retried.
 - Local sign-out clears the token. Explicit all-device sign-out and password changes invoke the independent backend draft PR; deployment approval is required. Successful password changes require signing in again. Eligible unbilled accounts can self-delete when the backend feature flag is explicitly enabled; billing-linked accounts can request operator-reviewed closure when enabled. Recovery is opt-in via a one-time email code. A closure request is not account deletion or subscription cancellation.
+- Opt-in email verification, authenticator MFA enrollment and sign-in challenge, one-time backup codes, and password-confirmed factor disable. Identity changes revoke prior sessions.
 - Read-only billing provider status and Safepay payment history. Direct-desktop builds can open the existing browser workspace (no token transfer); mobile/store builds do not sell subscriptions.
 
 The Shield service integration remains in review. Until it is deployed and

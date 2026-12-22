@@ -22,9 +22,40 @@ for i in $(seq 1 90); do
   sleep 3
 done
 test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+# boot_completed may precede PackageManager/launcher readiness.
+for i in $(seq 1 30); do
+  if adb -s emulator-5554 shell pm path android | grep -q '^package:'; then break; fi
+  sleep 2
+done
+adb -s emulator-5554 shell pm path android | grep -q '^package:'
 adb -s emulator-5554 shell input keyevent 82
 adb -s emulator-5554 shell settings put global window_animation_scale 0
 adb -s emulator-5554 shell settings put global transition_animation_scale 0
 adb -s emulator-5554 shell settings put global animator_duration_scale 0
 cd mobile
-flutter test --reporter expanded integration_test/native_smoke_test.dart -d emulator-5554
+run_test() {
+  local attempt="$1"
+  adb -s emulator-5554 logcat -c
+  set +e
+  flutter test --reporter expanded integration_test/native_smoke_test.dart -d emulator-5554 2>&1 | tee "$RUNNER_TEMP/devguard-android-test-$attempt.log"
+  local result=${PIPESTATUS[0]}
+  set -e
+  adb -s emulator-5554 logcat -d -v threadtime > "$RUNNER_TEMP/devguard-android-logcat-$attempt.log" || true
+  return "$result"
+}
+if run_test 1; then exit 0; fi
+# A disposed VM service during loading, before any actual test invocation,
+# is an infrastructure failure. Rerun the entire same test exactly once.
+# An assertion failure, crash during tests, or second failure stays fatal.
+first="$RUNNER_TEMP/devguard-android-test-1.log"
+if grep -Fq 'Service connection disposed' "$first" &&
+   grep -Fq 'Failed to load' "$first" &&
+   ! grep -Fq 'Native executable renders and executes fixture-backed workflows' "$first"; then
+  echo 'VM service disconnected before test execution; recovering runner once.'
+  adb -s emulator-5554 shell am force-stop com.ubix.ubix_devguard_ai || true
+  adb -s emulator-5554 wait-for-device
+  sleep 5
+  run_test 2
+else
+  exit 1
+fi

@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: ubaidhabib0/devguard-ai-backend
-          ref: 9db3bdaf7ba4be940362a6973fb389988d7ca41d
+          ref: b0af0351638a7e13a71b41a27cb1628e3399506d
           path: backend-contract
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -196,6 +196,8 @@ jobs:
           name: devguard-${{ matrix.target }}-diagnostics
           path: |
             ${{ runner.temp }}/devguard-emulator.log
+            ${{ runner.temp }}/devguard-android-test-*.log
+            ${{ runner.temp }}/devguard-android-logcat-*.log
             ${{ runner.temp }}/devguard-ios-diagnostics/
           if-no-files-found: ignore
 

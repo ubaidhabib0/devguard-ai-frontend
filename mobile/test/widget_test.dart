@@ -12,6 +12,33 @@ import 'package:ubix_devguard_ai/files.dart';
 /// in api_test.dart, outside Flutter's simulated widget clock.
 class FixtureApi extends DevGuardApi {
   bool active = false;
+  bool requireFactor = false;
+  bool verifiedEmail = false;
+  String? receivedFactor;
+  int verificationRequests = 0;
+  final List<List<String>> mfaConfirms = [];
+
+  @override
+  Future<Json> identityStatus() async => {'email_verified': verifiedEmail,
+    'email_verification_available': true, 'mfa_enabled': false,
+    'mfa_enrollment_available': true, 'backup_codes_remaining': 0};
+
+  @override
+  Future<void> startEmailVerification() async { verificationRequests++; }
+
+  @override
+  Future<void> finishEmailVerification(String code) async { verifiedEmail = code.length == 43; }
+
+  @override
+  Future<Json> startMfa(String password) async => {'secret':'FIXTURESETUPKEY'};
+
+  @override
+  Future<List<String>> confirmMfa(String password, String code) async {
+    mfaConfirms.add([password,code]);
+    clearSession();
+    return List.generate(8,(i) => 'fixture-backup-$i');
+  }
+
   String? requestedStatus;
   int uploads = 0;
   String closure = 'none';
@@ -57,9 +84,11 @@ class FixtureApi extends DevGuardApi {
   void clearSession() => active = false;
 
   @override
-  Future<Json> login(String email, String password) async {
+  Future<Json> login(String email, String password, {String? mfaCode}) async {
     loginEmail = email;
     loginPassword = password;
+    receivedFactor = mfaCode;
+    if (requireFactor && mfaCode == null) throw const ApiFailure(428, 'Enter your authenticator or unused backup code.');
     active = true;
     return profile();
   }
@@ -440,6 +469,71 @@ void main() {
     expect(find.text('STAGING — synthetic data only • Payments disabled'), findsOneWidget);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('MFA challenge and identity enrollment show backup codes after revocation', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FixtureApi()..requireFactor = true;
+    await tester.pumpWidget(DevGuardApp(api: api, files: FixtureFiles()));
+    await tester.enterText(find.byKey(const Key('email')), 'fixture@example.org');
+    await tester.enterText(find.byKey(const Key('password')), 'synthetic-password');
+    final signIn = find.widgetWithText(FilledButton, 'Sign in');
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
+    await finishFrames(tester);
+    expect(api.signedIn,false);
+    final factor = find.byKey(const Key('login-mfa-code'));
+    await tester.ensureVisible(factor);
+    await tester.enterText(factor,'123456');
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
+    await finishFrames(tester);
+    expect(api.receivedFactor,'123456');
+    expect(api.signedIn,true);
+    await tester.tap(find.widgetWithText(NavigationDestination,'Account'));
+    await finishFrames(tester);
+    final identity = find.byKey(const Key('identity-security'));
+    await tester.ensureVisible(identity);
+    await tester.tap(identity);
+    await finishFrames(tester);
+    final send = find.byKey(const Key('send-verification'));
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await finishFrames(tester);
+    expect(api.verificationRequests,1);
+    final emailCode = find.byKey(const Key('email-verification-code'));
+    await tester.ensureVisible(emailCode);
+    await tester.enterText(emailCode,List.filled(43,'a').join());
+    final verify = find.byKey(const Key('verify-email'));
+    await tester.ensureVisible(verify);
+    await tester.tap(verify);
+    await finishFrames(tester);
+    expect(api.verifiedEmail,true);
+    final password = find.byKey(const Key('mfa-password'));
+    await tester.ensureVisible(password);
+    await tester.enterText(password,'synthetic-password');
+    final start = find.byKey(const Key('start-mfa'));
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    await finishFrames(tester);
+    expect(find.byKey(const Key('mfa-secret')),findsOneWidget);
+    final otp = find.byKey(const Key('mfa-factor'));
+    await tester.ensureVisible(otp);
+    await tester.enterText(otp,'123456');
+    final confirm = find.byKey(const Key('confirm-mfa'));
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await finishFrames(tester);
+    expect(api.mfaConfirms,[['synthetic-password','123456']]);
+    expect(find.byKey(const Key('mfa-backup-codes')),findsOneWidget);
+    await tester.tap(find.byKey(const Key('close-identity')));
+    await finishFrames(tester);
+    expect(find.text('Welcome back'),findsOneWidget);
+    expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

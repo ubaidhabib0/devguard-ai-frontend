@@ -95,4 +95,24 @@ void main() {
     await expectLater(owner.login(email, replacement), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 401)));
     expect(await other.profile(), isNotEmpty);
   }, timeout: const Timeout(Duration(minutes: 2)));
+  test('real MFA login challenge, backup code and disable revocation', () async {
+    final port = int.parse(Platform.environment['DEVGUARD_CONTRACT_PORT']!);
+    final api = DevGuardApi(client: LoopbackClient(port));
+    addTearDown(api.dispose);
+    final email = Platform.environment['DEVGUARD_CONTRACT_MFA_EMAIL']!;
+    final password = Platform.environment['DEVGUARD_CONTRACT_MFA_PASSWORD']!;
+    final backup = Platform.environment['DEVGUARD_CONTRACT_MFA_CODE']!;
+    final disable = Platform.environment['DEVGUARD_CONTRACT_MFA_DISABLE']!;
+    await expectLater(api.login(email, password), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 428)));
+    expect(api.signedIn, false);
+    await api.login(email, password, mfaCode: backup);
+    expect((await api.identityStatus())['mfa_enabled'], true);
+    expect((await api.identityStatus())['backup_codes_remaining'], 6);
+    await api.disableMfa(password, disable);
+    expect(api.signedIn, false);
+    await api.login(email, password);
+    expect((await api.identityStatus())['mfa_enabled'], false);
+    await expectLater(api.startEmailVerification(), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 503)));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
 }

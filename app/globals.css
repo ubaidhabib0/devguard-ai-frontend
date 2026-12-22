@@ -302,3 +302,12 @@ dialog h2 { font-size: 27px; } dialog p { font-size: 13px; margin: 7px 0 17px; c
   .table-name .tool-icon { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+.identity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.identity-grid .panel { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.identity-grid .panel h2 { margin: 0; }
+.identity-grid .panel p { color: var(--muted); overflow-wrap: anywhere; }
+.identity-grid .form-stack { width: 100%; }
+.identity-codes { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; background: #eff7f2; border: 1px solid var(--line); padding: 12px; border-radius: 8px; color: var(--ink); font-size: 14px; }
+.identity-feedback { margin-top: 16px; }
+@media (max-width: 760px) { .identity-grid { grid-template-columns: minmax(0, 1fr); } }

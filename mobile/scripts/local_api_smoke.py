@@ -1,5 +1,8 @@
 """Run real TCP HTTP checks against a disposable DevGuard backend, never production."""
 import argparse
+import base64
+import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -14,6 +17,15 @@ from urllib.request import build_opener, ProxyHandler, Request
 import zipfile
 
 MOBILE = Path(__file__).resolve().parents[1]
+
+
+def fixture_totp(secret):
+    key = base64.b32decode(secret)
+    step = int(time.time()) // 30
+    mac = hmac.digest(key, step.to_bytes(8, "big"), hashlib.sha1)
+    offset = mac[-1] & 15
+    number = int.from_bytes(mac[offset:offset + 4], "big") & 0x7fffffff
+    return f"{number % 1000000:06d}"
 
 
 def smoke(origin, archive):
@@ -98,7 +110,26 @@ def smoke(origin, archive):
     request("/auth/me", token=token, status=401)
     request("/auth/login", method="POST", data={**owner, "password": replacement}, status=401)
     assert request("/auth/me", token=other)
+    credentials, mfa_token = account("MFA fixture")
+    identity = request("/auth/identity", token=mfa_token)
+    assert not identity["email_verified"] and identity["mfa_enrollment_available"]
+    request("/auth/email/start", method="POST", token=mfa_token, data={}, status=503)
+    setup = request("/auth/mfa/start", method="POST", token=mfa_token,
+                    data={"current_password":credentials["password"]})
+    code = fixture_totp(setup["secret"])
+    backup = request("/auth/mfa/confirm", method="POST", token=mfa_token,
+                     data={"current_password":credentials["password"], "code":code})["backup_codes"]
+    assert len(backup) == 8 and len(set(backup)) == 8
+    request("/auth/me", token=mfa_token, status=401)
+    request("/auth/login", method="POST", data=credentials, status=428)
+    request("/auth/login", method="POST", data={**credentials,"mfa_code":code}, status=401)
+    mfa_token = request("/auth/login", method="POST", data={**credentials,"mfa_code":backup[0]})["access_token"]
+    assert request("/auth/identity", token=mfa_token)["backup_codes_remaining"] == 7
+    request("/auth/login", method="POST", data={**credentials,"mfa_code":backup[0]}, status=401)
+    print("PASS: MFA provisioning, session revocation, TOTP replay rejection, backup code consumption and disabled email delivery.", flush=True)
     print("PASS: real HTTP health, registration, login, authorization, ZIP worker, PDF, history, billing disabled, password change, revocation, reviewed closure, disabled recovery and eligible account deletion.", flush=True)
+    return {"DEVGUARD_CONTRACT_MFA_EMAIL": credentials["email"], "DEVGUARD_CONTRACT_MFA_PASSWORD": credentials["password"],
+            "DEVGUARD_CONTRACT_MFA_CODE": backup[1], "DEVGUARD_CONTRACT_MFA_DISABLE": backup[2]}
 
 
 def main():
@@ -120,12 +151,14 @@ def main():
             port = listener.getsockname()[1]
         origin = f"http://127.0.0.1:{port}"
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(("STRIPE_", "SAFEPAY_", "SHIELD_", "RECOVERY_"))}
+               if not key.startswith(("STRIPE_", "SAFEPAY_", "SHIELD_", "RECOVERY_", "DEVGUARD_MFA_"))}
         env.update(DATABASE_URL=f"sqlite:///{temp / 'contract.db'}",
                    DEVGUARD_ENV="test", JWT_SECRET=secrets.token_urlsafe(48), PUBLIC_ORIGIN=origin,
                    BILLING_PROVIDER="unconfigured", WEB_RISK_API_KEY="", SAFEPAY_LIVE_ENABLED="false",
                    DEVGUARD_ACCOUNT_DELETION_ENABLED="true", DEVGUARD_CLOSURE_REQUESTS_ENABLED="true",
-                   DEVGUARD_RECOVERY_ENABLED="false")
+                   DEVGUARD_RECOVERY_ENABLED="false", DEVGUARD_EMAIL_VERIFICATION_ENABLED="false",
+                   DEVGUARD_MFA_ENROLLMENT_ENABLED="true",
+                   DEVGUARD_MFA_KEY=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
         subprocess.run([python, "-c", "from app.db import Base, engine; Base.metadata.create_all(engine)"],
                        cwd=backend, env=env, check=True, timeout=60)
         archive = temp / "fixture.zip"
@@ -149,9 +182,9 @@ def main():
                         time.sleep(0.25)
                 else:
                     raise RuntimeError("Local backend never became ready")
-                smoke(origin, archive)
+                mfa_fixture = smoke(origin, archive)
                 if args.flutter:
-                    client_env = {**os.environ, "DEVGUARD_CONTRACT_PORT": str(port),
+                    client_env = {**os.environ, **mfa_fixture, "DEVGUARD_CONTRACT_PORT": str(port),
                                   "DEVGUARD_CONTRACT_ARCHIVE": str(archive)}
                     subprocess.run(["flutter", "test", "--reporter", "expanded",
                                     "contract_test/backend_contract_test.dart"], cwd=MOBILE,

@@ -16,3 +16,7 @@ Report errors through the project's issue tracker with OS/version, candidate
 commit, workflow link, HTTP status and sanitized reproduction steps. Never attach
 tokens, passwords, unredacted reports, payment references or project archives to
 a public issue.
+
+## Authenticator and email
+
+If your authenticator code was already used, wait for the next 30-second code; check automatic time synchronization. Backup codes work once. Repeated invalid attempts temporarily lock factor checks. A password reset cannot disable MFA. If all factors are lost, contact the approved account support channel; do not share credentials, setup keys or codes in public issues. If identity-email delivery is unavailable, the service operator must configure and verify an approved mail sender.

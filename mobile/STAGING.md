@@ -60,3 +60,7 @@ from production-signed distributions.
 ## Account lifecycle acceptance
 
 Use only synthetic accounts. Enable reviewed closure requests on an isolated migrated staging database. Request review with current password and typed confirmation, check pending state, withdraw, and verify a second account cannot see the request. An authorized operator must test review and resolution without deleting payment records or cancelling real subscriptions. Recovery is disabled unless an approved verified SMTP service is configured. For a separately approved delivery test, send a code only to a controlled mailbox; confirm expiry, single use, session revocation, and sign-in with the new password. The generic 202 is not delivery evidence. Never log or paste credentials or codes into test results.
+
+## Identity security acceptance
+
+For synthetic users only, apply migration 0005 and configure a separately protected MFA key. Test enrollment with a real authenticator app, reject reused codes, use and reject reuse of backup codes, verify cross-device session invalidation, disable the factor with password and fresh code, and verify recovery cannot bypass MFA. Actual email verification/recovery delivery requires an approved SMTPS provider and controlled mailbox. Do not test with live customer accounts or activate payments.

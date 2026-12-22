@@ -226,16 +226,17 @@ class DevGuardApi {
     409 => 'This account already exists or the request conflicts.',
     413 => 'The submitted item is too large.',
     422 => 'Check that the submitted information is valid.',
+    428 => 'Enter your authenticator or unused backup code.',
     429 => 'A scan allowance, active-job limit, or rate limit was reached.',
     >= 500 => 'DevGuard is temporarily unavailable. Please retry.',
     _ => 'Request unsuccessful (HTTP $status).',
   };
 
-  Future<Json> login(String email, String password) async {
+  Future<Json> login(String email, String password, {String? mfaCode}) async {
     clearSession();
     final generation = _sessionGeneration;
     final result = await _request('POST', '/auth/login',
-      data: {'email': email.trim(), 'password': password},
+      data: {'email': email.trim(), 'password': password, if (mfaCode != null) 'mfa_code': mfaCode},
     );
     final token = string(result, 'access_token');
     if (token.isEmpty || string(result, 'token_type').toLowerCase() != 'bearer') {
@@ -392,6 +393,43 @@ class DevGuardApi {
       }
       rethrow;
     }
+  }
+
+  Future<Json> identityStatus() => _request('GET', '/auth/identity', authenticated: true);
+
+  Future<void> startEmailVerification() async {
+    await _requestBytes('POST', '/auth/email/start', authenticated: true, expectedStatus: 202, data: {});
+  }
+
+  Future<void> finishEmailVerification(String code) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code)) {
+      throw const ApiFailure(422, 'Enter the complete verification code.');
+    }
+    await _requestBytes('POST', '/auth/email/finish', authenticated: true, expectedStatus: 204, data: {'code': code});
+  }
+
+  Future<Json> startMfa(String password) => _request('POST', '/auth/mfa/start',
+    authenticated: true, data: {'current_password': password});
+
+  Future<List<String>> confirmMfa(String password, String code) async {
+    final generation = _sessionGeneration;
+    final result = await _request('POST', '/auth/mfa/confirm', authenticated: true,
+      data: {'current_password': password, 'code': code});
+    _requireCurrentSession(generation);
+    clearSession();
+    final codes = result['backup_codes'];
+    if (codes is! List || codes.length != 8 || codes.any((item) => item is! String)) {
+      throw const ApiFailure(502, 'Authenticator enabled; backup codes could not be displayed. Sign in again.');
+    }
+    return codes.cast<String>();
+  }
+
+  Future<void> disableMfa(String password, String code) async {
+    final generation = _sessionGeneration;
+    await _requestBytes('POST', '/auth/mfa/disable', authenticated: true, expectedStatus: 204,
+      data: {'current_password': password, 'code': code});
+    _requireCurrentSession(generation);
+    clearSession();
   }
 
   Future<Json> billingConfiguration() => _request('GET', '/billing/configuration', authenticated: true);

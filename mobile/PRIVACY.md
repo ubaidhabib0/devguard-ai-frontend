@@ -50,3 +50,7 @@ active scans are blocked; the operator must assess applicable retention and
 cancellation obligations. Exported local files are not removed, and backup
 or third-party records are not automatically purged. Opt-in reviewed closure requests retain the account identifier, request status and timestamps. A request does not cancel subscriptions or delete accounts. Opt-in recovery uses a short-lived hashed recovery code and sends it through an operator-configured email service; a generic acceptance response does not confirm delivery. Actual mail delivery, operator closure, export/request procedures, a retention timetable, contact details and processor list remain outstanding release requirements. Do not disclose account
 credentials or reports through public GitHub issues.
+
+## Identity security
+
+Email verification is explicitly requested and stores a verification timestamp and a short-lived hashed challenge. Authenticator enrollment is optional and stores an encrypted per-account setup secret, hashed backup codes and attempt/replay state. Codes are displayed only during initial enrollment. Password recovery does not bypass an active authenticator. The operator must finalize retention, encryption-key custody, recovery support and actual provider disclosures before release.

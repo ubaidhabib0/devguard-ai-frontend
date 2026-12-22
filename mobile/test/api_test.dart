@@ -346,4 +346,46 @@ void main() {
     expect(actions, ['REQUEST', 'WITHDRAW']);
     expect(api.signedIn, true);
   });
+  test('MFA challenge is not a session; enrollment and disabling clear the bearer', () async {
+    var first = true;
+    final codes = List.generate(8,(i) => 'fixture-code-$i');
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/auth/login')) {
+        expect(request.headers.containsKey('Authorization'),false);
+        if (first) {
+          first = false;
+          expect(jsonDecode(request.body),{'email':'fixture@example.org','password':'fixture'});
+          return jsonResponse({'detail':'fixture challenge'},428);
+        }
+        expect(jsonDecode(request.body),{'email':'fixture@example.org','password':'fixture','mfa_code':'123456'});
+        return jsonResponse({'access_token':'fixture','token_type':'bearer'});
+      }
+      expect(request.headers['Authorization'],'Bearer fixture');
+      if (request.url.path.endsWith('/me')) return jsonResponse(profile());
+      if (request.url.path.endsWith('/identity')) return jsonResponse({'mfa_enabled':false});
+      if (request.url.path.endsWith('/email/start')) return jsonResponse({'status':'accepted'},202);
+      if (request.url.path.endsWith('/email/finish')) return http.Response('',204);
+      if (request.url.path.endsWith('/mfa/start')) return jsonResponse({'secret':'fixture-secret'});
+      if (request.url.path.endsWith('/mfa/confirm')) {
+        expect(jsonDecode(request.body),{'current_password':'fixture','code':'123456'});
+        return jsonResponse({'backup_codes':codes});
+      }
+      expect(request.url.path.endsWith('/mfa/disable'),true);
+      return http.Response('',204);
+    }));
+    addTearDown(api.dispose);
+    await expectLater(api.login('fixture@example.org','fixture'),throwsA(isA<ApiFailure>().having((e)=>e.status,'status',428)));
+    expect(api.signedIn,false);
+    await api.login('fixture@example.org','fixture',mfaCode:'123456');
+    expect((await api.identityStatus())['mfa_enabled'],false);
+    await api.startEmailVerification();
+    await api.finishEmailVerification(List.filled(43,'a').join());
+    expect((await api.startMfa('fixture'))['secret'],'fixture-secret');
+    expect(await api.confirmMfa('fixture','123456'),codes);
+    expect(api.signedIn,false);
+    await api.login('fixture@example.org','fixture',mfaCode:'123456');
+    await api.disableMfa('fixture','123456');
+    expect(api.signedIn,false);
+  });
+
 }

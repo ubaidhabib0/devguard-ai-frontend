@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.4+7 — development candidate (not released)
+
+- Added email verification and authenticator MFA with encrypted server-side secrets, persistent replay protection, backup codes, and session revocation.
+- Added web account security controls, password recovery, Flutter identity settings, and real HTTP MFA contract tests.
+- Improved Android emulator startup diagnostics with one narrowly scoped transport-only retry; functional failures remain fatal.
+- Payments and Shield integration unchanged.
+
 ## 0.3.3+6 — development candidate (not released)
 
 - Added opt-in password recovery via a short-lived, single-use emailed code and durable operator-reviewed account closure requests with explicit withdrawal.

@@ -91,6 +91,18 @@ void main() {
     }
     await finishFrames(tester);
     expect(find.text('Sandbox payments only — no live charges.'), findsOneWidget);
+    await button(find.byKey(const Key('identity-security')), waitForAction: false);
+    await button(find.byKey(const Key('send-verification')));
+    expect(api.verificationRequests, 1);
+    tester.widget<TextField>(find.byKey(const Key('email-verification-code'))).controller!.text = List.filled(43,'a').join();
+    await finishFrames(tester);
+    await button(find.byKey(const Key('verify-email')));
+    expect(api.verifiedEmail, true);
+    await button(find.byKey(const Key('close-identity')));
+    final identityCompletion = pendingDialogAction;
+    if (identityCompletion != null) await identityCompletion.timeout(const Duration(seconds: 10));
+    await finishFrames(tester);
+
     for (final step in [('request-closure', 'REQUEST'), ('withdraw-closure', 'WITHDRAW')]) {
       await button(find.byKey(Key(step.$1)), waitForAction: false);
       final submit = find.byKey(const Key('submit-closure'));
@@ -133,6 +145,19 @@ void main() {
     await finishFrames(tester);
     expect(api.recoveryFinishes, [['fixture@example.org', code, 'replacement-password']]);
     expect(find.text('Password reset. Sign in with your new password.'), findsOneWidget);
+    api.requireFactor = true;
+    tester.widget<TextField>(find.byKey(const Key('email'))).controller!.text = 'fixture@example.org';
+    tester.widget<TextField>(find.byKey(const Key('password'))).controller!.text = 'synthetic-password';
+    await finishFrames(tester);
+    await button(find.widgetWithText(FilledButton,'Sign in'));
+    expect(api.signedIn,false);
+    expect(find.byKey(const Key('login-mfa-code')), findsOneWidget);
+    tester.widget<TextField>(find.byKey(const Key('login-mfa-code'))).controller!.text = '123456';
+    await finishFrames(tester);
+    await button(find.widgetWithText(FilledButton,'Sign in'));
+    expect(api.receivedFactor,'123456');
+    expect(api.signedIn,true);
+
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
