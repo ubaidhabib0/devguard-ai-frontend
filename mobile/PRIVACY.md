@@ -48,7 +48,5 @@ eligible unbilled accounts and their owned server-side assessments. It is
 disabled by default. Accounts with billing history, administrative access or
 active scans are blocked; the operator must assess applicable retention and
 cancellation obligations. Exported local files are not removed, and backup
-or third-party records are not automatically purged. Reviewed closure,
-recovery, export/request procedures, a retention timetable, contact details
-and processor list remain outstanding release requirements. Do not disclose account
+or third-party records are not automatically purged. Opt-in reviewed closure requests retain the account identifier, request status and timestamps. A request does not cancel subscriptions or delete accounts. Opt-in recovery uses a short-lived hashed recovery code and sends it through an operator-configured email service; a generic acceptance response does not confirm delivery. Actual mail delivery, operator closure, export/request procedures, a retention timetable, contact details and processor list remain outstanding release requirements. Do not disclose account
 credentials or reports through public GitHub issues.

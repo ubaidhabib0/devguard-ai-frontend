@@ -91,6 +91,24 @@ void main() {
     }
     await finishFrames(tester);
     expect(find.text('Sandbox payments only — no live charges.'), findsOneWidget);
+    for (final step in [('request-closure', 'REQUEST'), ('withdraw-closure', 'WITHDRAW')]) {
+      await button(find.byKey(Key(step.$1)), waitForAction: false);
+      final submit = find.byKey(const Key('submit-closure'));
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      final current = tester.widget<TextField>(find.byKey(const Key('closure-password')));
+      current.controller!.text = 'synthetic-password';
+      current.onChanged!('synthetic-password');
+      final confirmation = tester.widget<TextField>(find.byKey(const Key('closure-confirmation')));
+      confirmation.controller!.text = step.$2;
+      confirmation.onChanged!(step.$2);
+      await finishFrames(tester);
+      await button(submit);
+      final closureCompletion = pendingDialogAction;
+      if (closureCompletion != null) await closureCompletion.timeout(const Duration(seconds: 10));
+      await finishFrames(tester);
+    }
+    expect(api.closureChanges, [['synthetic-password', 'REQUEST'], ['synthetic-password', 'WITHDRAW']]);
+    expect(api.signedIn, true);
     await button(find.byKey(const Key('revoke-all')), waitForAction: false);
     await button(find.byKey(const Key('confirm-revoke')));
     final completion = pendingDialogAction;
@@ -98,6 +116,23 @@ void main() {
     await finishFrames(tester);
     expect(api.revocations, 1);
     expect(find.text('Welcome back'), findsOneWidget);
+    await button(find.byKey(const Key('forgot-password')), waitForAction: false);
+    tester.widget<TextField>(find.byKey(const Key('recovery-email'))).controller!.text = 'fixture@example.org';
+    await finishFrames(tester);
+    await button(find.byKey(const Key('submit-recovery')));
+    expect(api.recoveryRequests, ['fixture@example.org']);
+    final code = List.filled(43, 'a').join();
+    for (final field in [('recovery-code', code), ('recovery-password', 'replacement-password'),
+      ('recovery-confirmation', 'replacement-password')]) {
+      tester.widget<TextField>(find.byKey(Key(field.$1))).controller!.text = field.$2;
+    }
+    await finishFrames(tester);
+    await button(find.byKey(const Key('submit-recovery')));
+    final recoveryCompletion = pendingDialogAction;
+    if (recoveryCompletion != null) await recoveryCompletion.timeout(const Duration(seconds: 10));
+    await finishFrames(tester);
+    expect(api.recoveryFinishes, [['fixture@example.org', code, 'replacement-password']]);
+    expect(find.text('Password reset. Sign in with your new password.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

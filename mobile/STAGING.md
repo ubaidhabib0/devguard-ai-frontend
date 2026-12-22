@@ -56,3 +56,7 @@ loopback TLS backend check are complementary. None replaces this device
 matrix or a deployed staging instance. Do not use real customer data, real
 provider payments or production accounts. Keep the staging app distinct
 from production-signed distributions.
+
+## Account lifecycle acceptance
+
+Use only synthetic accounts. Enable reviewed closure requests on an isolated migrated staging database. Request review with current password and typed confirmation, check pending state, withdraw, and verify a second account cannot see the request. An authorized operator must test review and resolution without deleting payment records or cancelling real subscriptions. Recovery is disabled unless an approved verified SMTP service is configured. For a separately approved delivery test, send a code only to a controlled mailbox; confirm expiry, single use, session revocation, and sign-in with the new password. The generic 202 is not delivery evidence. Never log or paste credentials or codes into test results.

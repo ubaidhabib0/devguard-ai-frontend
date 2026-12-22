@@ -136,6 +136,7 @@ class _WorkspaceState extends State<Workspace> {
   Json? billing;
   List<Json> payments = [];
   String? billingError;
+  String? closureState;
   List<Json> reports = [];
   bool hasMore = false;
   bool loading = false;
@@ -179,7 +180,7 @@ class _WorkspaceState extends State<Workspace> {
     sessionEpoch++;
     setState(() {
       profile = null; summary = null; reports = []; loading = false;
-      billing = null; billingError = null; payments = [];
+      billing = null; billingError = null; payments = []; closureState = null;
       selected = null; message = null; warning = false; authorized = false;
       reputation = false; section = 0; filter = null; statusFilter = null; kind = 'github'; hasMore = false;
       archive = null; archiveConsent = false;
@@ -259,6 +260,31 @@ class _WorkspaceState extends State<Workspace> {
     }
   }
 
+  Future<void> changeClosure(bool withdraw) async {
+    if (loading || profile == null) return;
+    final epoch = sessionEpoch;
+    final confirmed = await showDialog<String>(context: context, builder: (_) =>
+      ClosureRequestDialog(withdraw: withdraw));
+    if (!mounted || confirmed == null || epoch != sessionEpoch ||
+        loading || profile == null) {
+      return;
+    }
+    setState(() { loading = true; message = null; });
+    try {
+      final row = await api.changeClosureRequest(confirmed, withdraw ? 'WITHDRAW' : 'REQUEST');
+      if (!mounted || epoch != sessionEpoch) return;
+      setState(() {
+        closureState = string(row, 'status', 'unknown');
+        warning = false;
+        message = withdraw ? 'Closure request withdrawn.' : 'Closure request recorded for operator review.';
+      });
+    } catch (error) {
+      if (mounted && epoch == sessionEpoch) fail(error);
+    } finally {
+      if (mounted && epoch == sessionEpoch) setState(() => loading = false);
+    }
+  }
+
   Future<void> openBillingPage() async {
     if (!showDesktopBilling || api.isStaging || loading) return;
     try {
@@ -274,7 +300,7 @@ class _WorkspaceState extends State<Workspace> {
   Future<void> refreshAccount() async {
     if (loading || profile == null) return;
     final epoch = sessionEpoch;
-    setState(() { loading = true; message = null; billingError = null; billing = null; payments = []; });
+    setState(() { loading = true; message = null; billingError = null; billing = null; payments = []; closureState = null; });
     try {
       final current = await api.profile();
       if (!mounted || epoch != sessionEpoch) return;
@@ -285,6 +311,20 @@ class _WorkspaceState extends State<Workspace> {
       if (string(config, 'provider') == 'safepay') {
         final history = await api.billingHistory();
         if (mounted && epoch == sessionEpoch) setState(() => payments = objects(history['payments']));
+      }
+      try {
+        final closure = await api.closureStatus();
+        if (mounted && epoch == sessionEpoch) {
+          setState(() => closureState = string(closure, 'status', 'unknown'));
+        }
+      } on ApiFailure catch (error) {
+        if (mounted && epoch == sessionEpoch) {
+          if (error.status == 401 && !api.signedIn) {
+            signOut();
+          } else {
+            setState(() => closureState = 'unavailable');
+          }
+        }
       }
     } catch (error) {
       if (mounted && epoch == sessionEpoch) {
@@ -952,6 +992,26 @@ class _WorkspaceState extends State<Workspace> {
       const SizedBox(height: 10),
       OutlinedButton.icon(key: const Key('delete-account'), onPressed: loading ? null : deleteAccount,
         icon: const Icon(Icons.delete_outline, color: coral), label: const Text('Delete account', style: TextStyle(color: coral))),
+      const SizedBox(height: 18),
+      const Text('Reviewed account closure', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      Text(switch (closureState) {
+        'pending' => 'Request pending operator review.',
+        'in_review' => 'Operator reviewing your request.',
+        'withdrawn' => 'Request withdrawn.',
+        'resolved' => 'Operator marked the review complete. This does not itself confirm account deletion.',
+        'unavailable' => 'Closure requests are currently unavailable.',
+        'none' => 'No closure request yet.',
+        _ => 'Refresh account to check request status.',
+      }, key: const Key('closure-status'), style: const TextStyle(color: muted)),
+      const SizedBox(height: 10),
+      if (closureState != 'pending' && closureState != 'in_review')
+        OutlinedButton.icon(key: const Key('request-closure'), onPressed: loading || closureState == 'unavailable' ? null : () => changeClosure(false),
+          icon: const Icon(Icons.support_agent), label: const Text('Request reviewed closure')),
+      if (closureState == 'pending')
+        OutlinedButton.icon(key: const Key('withdraw-closure'), onPressed: loading ? null : () => changeClosure(true),
+          icon: const Icon(Icons.undo), label: const Text('Withdraw request')),
+      const Text('This request does not automatically cancel subscriptions, charge money or erase billing records.', style: TextStyle(color: muted, fontSize: 12)),
 
     ])),
   ]);
@@ -1059,6 +1119,130 @@ class _AccountDeletionDialogState extends State<AccountDeletionDialog> {
   );
 }
 
+class ClosureRequestDialog extends StatefulWidget {
+  const ClosureRequestDialog({super.key, required this.withdraw});
+  final bool withdraw;
+  @override
+  State<ClosureRequestDialog> createState() => _ClosureRequestDialogState();
+}
+
+class _ClosureRequestDialogState extends State<ClosureRequestDialog> {
+  final password = TextEditingController();
+  final confirmation = TextEditingController();
+  String get word => widget.withdraw ? 'WITHDRAW' : 'REQUEST';
+
+  @override
+  void dispose() {
+    password.dispose();
+    confirmation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.withdraw ? 'Withdraw closure request?' : 'Request account closure?'),
+    scrollable: true,
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(widget.withdraw ? 'Only pending requests can be withdrawn.' :
+        'An operator will review this request. Your account and billing stay unchanged until the approved closure process is completed.'),
+      const SizedBox(height: 14),
+      TextField(key: const Key('closure-password'), controller: password, obscureText: true,
+        autocorrect: false, enableSuggestions: false,
+        inputFormatters: [LengthLimitingTextInputFormatter(128)],
+        onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Current password')),
+      const SizedBox(height: 12),
+      TextField(key: const Key('closure-confirmation'), controller: confirmation,
+        autocorrect: false, enableSuggestions: false,
+        inputFormatters: [LengthLimitingTextInputFormatter(8)],
+        onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: 'Type $word')),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(key: const Key('submit-closure'), onPressed: password.text.isNotEmpty && confirmation.text == word
+        ? () => Navigator.pop(context, password.text) : null, child: Text(widget.withdraw ? 'Withdraw' : 'Request review')),
+    ],
+  );
+}
+
+class RecoveryDialog extends StatefulWidget {
+  const RecoveryDialog({super.key, required this.api, required this.initialEmail});
+  final DevGuardApi api;
+  final String initialEmail;
+  @override
+  State<RecoveryDialog> createState() => _RecoveryDialogState();
+}
+
+class _RecoveryDialogState extends State<RecoveryDialog> {
+  late final TextEditingController email = TextEditingController(text: widget.initialEmail);
+  final code = TextEditingController();
+  final password = TextEditingController();
+  final confirmation = TextEditingController();
+  bool requested = false;
+  bool busy = false;
+  String? error;
+
+  @override
+  void dispose() {
+    email.dispose(); code.dispose(); password.dispose(); confirmation.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    if (busy) return;
+    if (!email.text.contains('@') || (requested &&
+        (code.text.trim().length != 43 || password.text.length < 12 || password.text != confirmation.text))) {
+      setState(() => error = 'Check the email, recovery code and matching new password.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    try {
+      if (!requested) {
+        await widget.api.requestPasswordRecovery(email.text);
+        if (mounted) setState(() => requested = true);
+      } else {
+        await widget.api.finishPasswordRecovery(email.text, code.text.trim(), password.text);
+        if (mounted) Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e is ApiFailure ? e.message : 'Recovery could not continue. Please retry.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget secretField(String label, TextEditingController controller, Key key, int max) => Padding(
+    padding: const EdgeInsets.only(top: 12), child: TextField(key: key, controller: controller,
+      obscureText: true, enabled: !busy, autocorrect: false, enableSuggestions: false,
+      inputFormatters: [LengthLimitingTextInputFormatter(max)], decoration: InputDecoration(labelText: label)));
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Recover your account'),
+    scrollable: true,
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(key: const Key('recovery-email'), controller: email, enabled: !busy && !requested,
+        keyboardType: TextInputType.emailAddress, autocorrect: false,
+        inputFormatters: [LengthLimitingTextInputFormatter(254)],
+        decoration: const InputDecoration(labelText: 'Account email')),
+      const SizedBox(height: 12),
+      Text(requested ? 'If the account is eligible, a code will arrive by email. It expires in 15 minutes.' :
+        'Request a one-time recovery code for your account.', style: const TextStyle(color: muted)),
+      if (requested) ...[
+        secretField('Recovery code', code, const Key('recovery-code'), 43),
+        secretField('New password (12+ characters)', password, const Key('recovery-password'), 128),
+        secretField('Confirm new password', confirmation, const Key('recovery-confirmation'), 128),
+      ],
+      if (error != null) Padding(padding: const EdgeInsets.only(top: 12),
+        child: Text(error!, style: const TextStyle(color: coral))),
+    ]),
+    actions: [
+      TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(key: const Key('submit-recovery'), onPressed: busy ? null : submit,
+        child: Text(busy ? 'Please wait…' : requested ? 'Reset password' : 'Request code')),
+    ],
+  );
+}
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.api, required this.onLogin});
   final DevGuardApi api;
@@ -1075,11 +1259,21 @@ class _LoginScreenState extends State<LoginScreen> {
   bool busy = false;
   bool obscure = true;
   String? error;
+  String? notice;
 
   @override
   void dispose() {
     email.dispose(); password.dispose(); name.dispose();
     super.dispose();
+  }
+
+  Future<void> recover() async {
+    final changed = await showDialog<bool>(context: context, barrierDismissible: false,
+      builder: (_) => RecoveryDialog(api: widget.api, initialEmail: email.text));
+    if (mounted && changed == true) {
+      password.clear();
+      setState(() { error = null; notice = 'Password reset. Sign in with your new password.'; });
+    }
   }
 
   Future<void> submit() async {
@@ -1089,7 +1283,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     final wasRegistering = register;
-    setState(() { busy = true; error = null; });
+    setState(() { busy = true; error = null; notice = null; });
     try {
       if (wasRegistering) await widget.api.register(name.text, email.text, password.text);
       final user = await widget.api.login(email.text, password.text);
@@ -1127,6 +1321,9 @@ class _LoginScreenState extends State<LoginScreen> {
               decoration: InputDecoration(labelText: 'Password', prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(onPressed: () => setState(() => obscure = !obscure), tooltip: obscure ? 'Show password' : 'Hide password', icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined)))),
             if (register) const Padding(padding: EdgeInsets.only(top: 8), child: Text('At least 12 characters.', style: TextStyle(color: muted))),
+            if (!register) Align(alignment: Alignment.centerRight, child: TextButton(
+              key: const Key('forgot-password'), onPressed: busy ? null : recover, child: const Text('Forgot password?'))),
+            if (notice != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(notice!, style: const TextStyle(color: mint))),
             if (error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(error!, style: const TextStyle(color: coral))),
             const SizedBox(height: 20),
             FilledButton(onPressed: busy ? null : submit, child: busy

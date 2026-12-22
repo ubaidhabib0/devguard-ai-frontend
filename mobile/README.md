@@ -1,4 +1,4 @@
-# UBIX DevGuard AI — native client (development 0.3.2)
+# UBIX DevGuard AI — native client (development 0.3.3)
 
 Flutter application for Android, Windows, Linux, macOS and iOS, sharing the
 production DevGuard API and existing user accounts. This is a new development
@@ -34,14 +34,14 @@ network access and macOS user-selected file access. Use `flutter devices` to lis
 - Official HTTPS origin fixed in normal builds; separate, clearly labelled staging builds verify backend identity before transmitting account data; in-memory bearer only; no production
   credentials or service keys in the app. Errors are sanitized and writes are
   not automatically retried.
-- Local sign-out clears the token. Explicit all-device sign-out and password changes invoke the independent backend draft PR; deployment approval is required. Successful password changes require signing in again. Eligible unbilled accounts can self-delete when the backend feature flag is explicitly enabled; billing-linked accounts require reviewed closure.
+- Local sign-out clears the token. Explicit all-device sign-out and password changes invoke the independent backend draft PR; deployment approval is required. Successful password changes require signing in again. Eligible unbilled accounts can self-delete when the backend feature flag is explicitly enabled; billing-linked accounts can request operator-reviewed closure when enabled. Recovery is opt-in via a one-time email code. A closure request is not account deletion or subscription cancellation.
 - Read-only billing provider status and Safepay payment history. Direct-desktop builds can open the existing browser workspace (no token transfer); mobile/store builds do not sell subscriptions.
 
 The Shield service integration remains in review. Until it is deployed and
 enabled server-side, the app uses the existing DevGuard phishing endpoint.
 Provider lookups remain opt-in and the UI never claims a URL is guaranteed safe.
 
-CI builds development packages and gates their upload on native integration tests and SHA-256 checks. The new real HTTP contract starts a disposable API with synthetic accounts, ZIP and PDF, without contacting production. Physical testing, store signing, native file picker and PDF-save device tests, mobile store billing policy, reviewed billing-linked closure and recovery, accessibility review and deployed staging HTTPS end-to-end testing remain release gates. iOS unsigned build is not installable on
+CI builds development packages and gates their upload on native integration tests and SHA-256 checks. The new real HTTP contract starts a disposable API with synthetic accounts, ZIP and PDF, without contacting production. Physical testing, store signing, native file picker and PDF-save device tests, mobile store billing policy, operator closure review, actual email delivery and verified recovery, accessibility review and deployed staging HTTPS end-to-end testing remain release gates. iOS unsigned build is not installable on
 an ordinary iPhone. No paid service or signing account is required for the
 current CI builds.
 

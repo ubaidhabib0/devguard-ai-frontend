@@ -323,6 +323,77 @@ class DevGuardApi {
     clearSession();
   }
 
+  Future<void> requestPasswordRecovery(String email) async {
+    if (!email.contains('@') || email.length > 254) {
+      throw const ApiFailure(422, 'Enter a valid email address.');
+    }
+    try {
+      await _requestBytes('POST', '/auth/password/recovery/start', expectedStatus: 202,
+        data: {'email': email.trim()});
+    } on ApiFailure catch (error) {
+      if (error.status == 404 || error.status == 405 || error.status == 503) {
+        throw const ApiFailure(503, 'Password recovery is unavailable. Contact the service operator.');
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> finishPasswordRecovery(String email, String code, String replacement) async {
+    if (!email.contains('@') || email.length > 254 ||
+        !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code) ||
+        replacement.length < 12 || replacement.length > 128) {
+      throw const ApiFailure(422, 'Enter the recovery code and a password of 12–128 characters.');
+    }
+    final generation = _sessionGeneration;
+    try {
+      await _requestBytes('POST', '/auth/password/recovery/finish', expectedStatus: 204,
+        data: {'email': email.trim(), 'code': code, 'new_password': replacement});
+    } on ApiFailure catch (error) {
+      if (error.status == 400) {
+        throw const ApiFailure(400, 'The recovery code is invalid or expired.');
+      }
+      if (error.status == 404 || error.status == 405 || error.status == 503) {
+        throw const ApiFailure(503, 'Password recovery is unavailable. Contact the service operator.');
+      }
+      rethrow;
+    }
+    _requireCurrentSession(generation);
+    clearSession();
+  }
+
+  Future<Json> closureStatus() async {
+    try {
+      return await _request('GET', '/auth/closure-request', authenticated: true);
+    } on ApiFailure catch (error) {
+      if (error.status == 404 || error.status == 405 || error.status == 503) {
+        throw const ApiFailure(503, 'Account closure requests are not enabled.');
+      }
+      rethrow;
+    }
+  }
+
+  Future<Json> changeClosureRequest(String password, String confirmation) async {
+    if (password.isEmpty || password.length > 128 ||
+        !['REQUEST', 'WITHDRAW'].contains(confirmation)) {
+      throw const ApiFailure(422, 'Confirm the closure request with your current password.');
+    }
+    try {
+      return await _request('POST', '/auth/closure-request', authenticated: true,
+        data: {'current_password': password, 'confirmation': confirmation});
+    } on ApiFailure catch (error) {
+      if (error.status == 404 || error.status == 405 || error.status == 503) {
+        throw const ApiFailure(503, 'Account closure requests are not enabled.');
+      }
+      if (error.status == 403) {
+        throw const ApiFailure(403, 'Current password incorrect or request not permitted.');
+      }
+      if (error.status == 409) {
+        throw const ApiFailure(409, 'The request status changed. Refresh and retry.');
+      }
+      rethrow;
+    }
+  }
+
   Future<Json> billingConfiguration() => _request('GET', '/billing/configuration', authenticated: true);
   Future<Json> billingHistory() => _request('GET', '/billing/history', authenticated: true);
 

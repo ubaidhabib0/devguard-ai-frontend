@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3+6 — development candidate (not released)
+
+- Added opt-in password recovery via a short-lived, single-use emailed code and durable operator-reviewed account closure requests with explicit withdrawal.
+- Added isolated contract, API and widget regressions. Recovery delivery and closure operations require authorized operator configuration.
+- Backend PDF export retains structured report contents with a safer text-only renderer and independent PDF parsing tests. Unsupported font glyphs are displayed as Unicode code-point escapes.
+- No Shield merge, production deployment, merchant activation or signed release.
+
 ## 0.3.2+5 — development candidate (not released)
 
 - Added separate build-time HTTPS staging mode with an anonymous backend identity check before any account data leaves the client, a persistent staging label, and no desktop checkout link.

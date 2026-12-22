@@ -85,6 +85,11 @@ void main() {
     expect(owner.signedIn, false);
     expect(await other.profile(), isNotEmpty);
     await owner.login(email, replacement);
+    expect((await owner.closureStatus())['status'], 'none');
+    expect((await owner.changeClosureRequest(replacement, 'REQUEST'))['status'], 'pending');
+    expect((await owner.changeClosureRequest(replacement, 'WITHDRAW'))['status'], 'withdrawn');
+    expect((await other.closureStatus())['status'], 'none');
+    await expectLater(owner.requestPasswordRecovery(email), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 503)));
     await owner.deleteAccount(replacement, 'DELETE');
     expect(owner.signedIn, false);
     await expectLater(owner.login(email, replacement), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 401)));

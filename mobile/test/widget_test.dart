@@ -14,6 +14,32 @@ class FixtureApi extends DevGuardApi {
   bool active = false;
   String? requestedStatus;
   int uploads = 0;
+  String closure = 'none';
+  final List<List<String>> closureChanges = [];
+  final List<String> recoveryRequests = [];
+  final List<List<String>> recoveryFinishes = [];
+
+  @override
+  Future<Json> closureStatus() async => {'status': closure};
+
+  @override
+  Future<Json> changeClosureRequest(String password, String confirmation) async {
+    closureChanges.add([password, confirmation]);
+    closure = confirmation == 'REQUEST' ? 'pending' : 'withdrawn';
+    return {'status': closure};
+  }
+
+  @override
+  Future<void> requestPasswordRecovery(String email) async {
+    recoveryRequests.add(email);
+  }
+
+  @override
+  Future<void> finishPasswordRecovery(String email, String code, String replacement) async {
+    recoveryFinishes.add([email, code, replacement]);
+    clearSession();
+  }
+
   int revocations = 0;
   final List<List<String>> deletions = [];
   final List<List<String>> passwordChanges = [];
@@ -327,6 +353,82 @@ void main() {
     await finishFrames(tester);
     expect(api.deletions, [['synthetic-password', 'DELETE']]);
     expect(find.text('Welcome back'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('password recovery requests a code and validates matching replacement', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FixtureApi();
+    await tester.pumpWidget(DevGuardApp(api: api, files: FixtureFiles()));
+    await tester.enterText(find.byKey(const Key('email')), 'fixture@example.org');
+    final forgot = find.byKey(const Key('forgot-password'));
+    await tester.ensureVisible(forgot);
+    await tester.tap(forgot);
+    await finishFrames(tester);
+    final submit = find.byKey(const Key('submit-recovery'));
+    await tester.tap(submit);
+    await finishFrames(tester);
+    expect(api.recoveryRequests, ['fixture@example.org']);
+    await tester.tap(submit);
+    await finishFrames(tester);
+    expect(api.recoveryFinishes, isEmpty);
+    final code = List.filled(43, 'a').join();
+    for (final field in [
+      ('recovery-code', code),
+      ('recovery-password', 'replacement-password'),
+      ('recovery-confirmation', 'replacement-password'),
+    ]) {
+      final finder = find.byKey(Key(field.$1));
+      await tester.ensureVisible(finder);
+      await tester.enterText(finder, field.$2);
+    }
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await finishFrames(tester);
+    expect(api.recoveryFinishes, [['fixture@example.org', code, 'replacement-password']]);
+    expect(find.text('Password reset. Sign in with your new password.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reviewed closure requires confirmation and supports withdrawal', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FixtureApi();
+    await tester.pumpWidget(DevGuardApp(api: api, files: FixtureFiles()));
+    await tester.enterText(find.byKey(const Key('email')), 'fixture@example.org');
+    await tester.enterText(find.byKey(const Key('password')), 'synthetic-password');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await finishFrames(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Account'));
+    await finishFrames(tester);
+    for (final step in [('request-closure', 'REQUEST'), ('withdraw-closure', 'WITHDRAW')]) {
+      final action = find.byKey(Key(step.$1));
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await finishFrames(tester);
+      final submit = find.byKey(const Key('submit-closure'));
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      for (final field in [('closure-password', 'synthetic-password'), ('closure-confirmation', step.$2)]) {
+        final finder = find.byKey(Key(field.$1));
+        await tester.ensureVisible(finder);
+        await tester.enterText(finder, field.$2);
+      }
+      await finishFrames(tester);
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await finishFrames(tester);
+    }
+    expect(api.closureChanges, [['synthetic-password', 'REQUEST'], ['synthetic-password', 'WITHDRAW']]);
+    expect(api.signedIn, true);
+    expect(find.text('Request withdrawn.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

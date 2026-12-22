@@ -293,4 +293,57 @@ void main() {
     expect(attempts, 4);
   });
 
+
+  test('recovery uses anonymous exact-status requests and sanitizes invalid codes', () async {
+    final code = List.filled(43, 'a').join();
+    var finishStatus = 400;
+    var calls = 0;
+    final api = DevGuardApi(client: MockClient((request) async {
+      calls++;
+      expect(request.method, 'POST');
+      expect(request.headers.containsKey('Authorization'), false);
+      expect(request.followRedirects, false);
+      if (request.url.path.endsWith('/start')) {
+        expect(jsonDecode(request.body), {'email': 'fixture@example.org'});
+        return jsonResponse({'message': 'If eligible, check email.'}, 202);
+      }
+      expect(request.url.path, '/api/v1/auth/password/recovery/finish');
+      expect(jsonDecode(request.body), {'email': 'fixture@example.org', 'code': code, 'new_password': 'replacement-password'});
+      return http.Response('sensitive fixture', finishStatus);
+    }));
+    addTearDown(api.dispose);
+    await api.requestPasswordRecovery('fixture@example.org');
+    await expectLater(api.finishPasswordRecovery('fixture@example.org', 'bad', 'replacement-password'),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 422)));
+    expect(calls, 1);
+    await expectLater(api.finishPasswordRecovery('fixture@example.org', code, 'replacement-password'),
+      throwsA(isA<ApiFailure>().having((e) => e.message, 'safe detail', isNot(contains('sensitive')))));
+    finishStatus = 204;
+    await api.finishPasswordRecovery('fixture@example.org', code, 'replacement-password');
+    expect(calls, 3);
+  });
+
+  test('reviewed closure is authenticated and supports explicit withdrawal', () async {
+    final actions = <String>[];
+    final api = DevGuardApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/login')) return jsonResponse({'access_token': 'fixture', 'token_type': 'bearer'});
+      if (request.url.path.endsWith('/me')) return jsonResponse(profile());
+      expect(request.url.path, '/api/v1/auth/closure-request');
+      expect(request.headers['Authorization'], 'Bearer fixture');
+      if (request.method == 'GET') return jsonResponse({'status': 'none'});
+      final data = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(data['current_password'], 'fixture');
+      actions.add(data['confirmation'] as String);
+      return jsonResponse({'status': data['confirmation'] == 'REQUEST' ? 'pending' : 'withdrawn'});
+    }));
+    addTearDown(api.dispose);
+    await api.login('fixture@example.org', 'fixture');
+    expect((await api.closureStatus())['status'], 'none');
+    await expectLater(api.changeClosureRequest('fixture', 'DELETE'), throwsA(isA<ApiFailure>()));
+    expect(actions, isEmpty);
+    expect((await api.changeClosureRequest('fixture', 'REQUEST'))['status'], 'pending');
+    expect((await api.changeClosureRequest('fixture', 'WITHDRAW'))['status'], 'withdrawn');
+    expect(actions, ['REQUEST', 'WITHDRAW']);
+    expect(api.signedIn, true);
+  });
 }
