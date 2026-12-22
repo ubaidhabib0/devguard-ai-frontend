@@ -1284,7 +1284,7 @@ class _IdentityDialogState extends State<IdentityDialog> {
               FilledButton(key: const Key('confirm-mfa'), onPressed: busy ? null : () => run(() async {
                 if (enabled) {
                   await widget.api.disableMfa(password.text, factor.text.trim());
-                  if (mounted) Navigator.pop(context);
+                  if (context.mounted) Navigator.pop(context);
                 } else {
                   final codes = await widget.api.confirmMfa(password.text, factor.text.trim());
                   if (mounted) setState(() { backup = codes; secret = null; password.clear(); factor.clear(); });
@@ -1436,12 +1436,14 @@ class _LoginScreenState extends State<LoginScreen> {
       password.clear(); factor.clear();
       await widget.onLogin(user);
     } catch (e) {
-      if (mounted) setState(() {
-        if (e is ApiFailure && e.status == 428) {
-          requiresFactor = true;
-        }
-        error = e is ApiFailure ? e.message : 'Unable to sign in. Please retry.';
-      });
+      if (mounted) {
+        setState(() {
+          if (e is ApiFailure && e.status == 428) {
+            requiresFactor = true;
+          }
+          error = e is ApiFailure ? e.message : 'Unable to sign in. Please retry.';
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }

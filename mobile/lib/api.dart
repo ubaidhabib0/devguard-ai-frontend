@@ -235,9 +235,11 @@ class DevGuardApi {
   Future<Json> login(String email, String password, {String? mfaCode}) async {
     clearSession();
     final generation = _sessionGeneration;
-    final result = await _request('POST', '/auth/login',
-      data: {'email': email.trim(), 'password': password, if (mfaCode != null) 'mfa_code': mfaCode},
-    );
+    final payload = {'email': email.trim(), 'password': password};
+    if (mfaCode != null) {
+      payload['mfa_code'] = mfaCode;
+    }
+    final result = await _request('POST', '/auth/login', data: payload);
     final token = string(result, 'access_token');
     if (token.isEmpty || string(result, 'token_type').toLowerCase() != 'bearer') {
       throw const ApiFailure(502, 'Invalid sign-in response.');
