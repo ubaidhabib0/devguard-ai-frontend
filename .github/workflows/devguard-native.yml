@@ -73,7 +73,7 @@ jobs:
           - {os: ubuntu-latest, target: apk}
           - {os: ubuntu-latest, target: linux}
           - {os: windows-latest, target: windows}
-          - {os: macos-latest, target: macos}
+          - {os: macos-15, target: macos}
           - {os: macos-15, target: ios}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased staging distribution automation
+
+- Isolated live Render API and Flutter transport acceptance passed.
+- Separate, checksummed staging artifact workflow with pinned HTTPS origin,
+  distinct Android/Apple package IDs and portable desktop distributions.
+- Pin macOS runner to the known standard macOS 15 image after repeated
+  cancellation before runner allocation; successful build still required.
+- Email delivery transport can use HTTPS on free Render; actual sender,
+  inbox delivery and production signing remain external acceptance gates.
+
 ## 0.3.4+7 — development candidate (not released)
 
 - Added email verification and authenticator MFA with encrypted server-side secrets, persistent replay protection, backup codes, and session revocation.

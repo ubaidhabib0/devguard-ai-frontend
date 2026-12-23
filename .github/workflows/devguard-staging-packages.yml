@@ -1,0 +1,70 @@
+name: DevGuard isolated staging packages
+on:
+  push:
+    branches: [feature/devguard-native-flutter-v0.1]
+    paths:
+      - '.github/workflows/devguard-staging-packages.yml'
+      - 'mobile/scripts/build_staging.py'
+      - 'mobile/scripts/tests/test_build_staging.py'
+      - 'mobile/lib/**'
+      - 'mobile/pubspec.yaml'
+      - 'mobile/pubspec.lock'
+permissions:
+  contents: read
+concurrency:
+  group: devguard-staging-packages-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  staging:
+    name: Staging package (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: apk}
+          - {os: ubuntu-latest, target: linux}
+          - {os: windows-latest, target: windows}
+          - {os: macos-15, target: macos}
+          - {os: macos-15, target: ios}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: "3.50.3"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Install Linux build dependencies
+        if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+      - name: Generate clean runners
+        shell: bash
+        run: cd mobile && bash bootstrap.sh
+      - name: Verify staging package controls
+        working-directory: mobile
+        run: python -m unittest discover -s scripts/tests -v
+      - name: Build fixed-origin staging application and checksum
+        working-directory: mobile
+        run: python scripts/build_staging.py ${{ matrix.target }}
+      - name: Verify Android staging application ID and signature
+        if: matrix.target == 'apk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$(dirname "$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)")"
+          "$tools/aapt" dump badging mobile/dist-staging/devguard-android-staging.apk | grep -F "package: name='com.ubix.ubix_devguard_ai.staging'"
+          "$tools/apksigner" verify --verbose mobile/dist-staging/devguard-android-staging.apk
+      - name: Verify package provenance and SHA-256
+        working-directory: mobile
+        run: python scripts/build_staging.py ${{ matrix.target }} --verify
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: devguard-${{ matrix.target }}-staging
+          path: mobile/dist-staging/
+          if-no-files-found: error
+          retention-days: 14

@@ -22,10 +22,10 @@ mobile directory run bootstrap once, then on each device:
 ```sh
 flutter devices
 flutter run -d DEVICE_ID --dart-define=DEVGUARD_STAGING=true \
-  --dart-define=DEVGUARD_STAGING_ORIGIN=https://your-staging-host.example.org
+  --dart-define=DEVGUARD_STAGING_ORIGIN=https://devguard-ai-staging.onrender.com
 ```
 
-Replace the illustrative host with the approved staging API origin. Never
+The URL above is the provisioned isolated Render API, with payments disabled. Never
 supply real secrets using dart-define; build settings are not secrets. The
 origin must have HTTPS, a DNS hostname, standard port, no credentials, path,
 query or fragment. The known production API/web origins are rejected.
@@ -51,16 +51,28 @@ Do not label a test passed until observed on the actual device.
 | Accessibility | Small screen, increased text size, keyboard focus and screen reader. |
 | Performance | Record startup, sign-in, queue duration and PDF export on a representative device. |
 
-CI's isolated HTTP contract, fixture-based native smoke tests and migrated
-loopback TLS backend check are complementary. None replaces this device
-matrix or a deployed staging instance. Do not use real customer data, real
+The [backend live HTTPS acceptance](https://github.com/ubaidhabib0/devguard-ai-backend/actions/runs/51413382424) and [Flutter live transport test](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/runs/51413816549) passed against the deployed staging instance. CI's isolated HTTP contract and fixture-based native smoke tests are complementary. None replaces this device matrix. Do not use real customer data, real
 provider payments or production accounts. Keep the staging app distinct
 from production-signed distributions.
 
 ## Account lifecycle acceptance
 
-Use only synthetic accounts. Enable reviewed closure requests on an isolated migrated staging database. Request review with current password and typed confirmation, check pending state, withdraw, and verify a second account cannot see the request. An authorized operator must test review and resolution without deleting payment records or cancelling real subscriptions. Recovery is disabled unless an approved verified SMTP service is configured. For a separately approved delivery test, send a code only to a controlled mailbox; confirm expiry, single use, session revocation, and sign-in with the new password. The generic 202 is not delivery evidence. Never log or paste credentials or codes into test results.
+Use only synthetic accounts. Enable reviewed closure requests on an isolated migrated staging database. Request review with current password and typed confirmation, check pending state, withdraw, and verify a second account cannot see the request. An authorized operator must test review and resolution without deleting payment records or cancelling real subscriptions. Recovery is disabled unless an approved verified email service is configured. For a separately approved delivery test, send a code only to a controlled mailbox; confirm expiry, single use, session revocation, and sign-in with the new password. The generic 202 is not delivery evidence. Never log or paste credentials or codes into test results.
 
 ## Identity security acceptance
 
-For synthetic users only, apply migration 0005 and configure a separately protected MFA key. Test enrollment with a real authenticator app, reject reused codes, use and reject reuse of backup codes, verify cross-device session invalidation, disable the factor with password and fresh code, and verify recovery cannot bypass MFA. Actual email verification/recovery delivery requires an approved SMTPS provider and controlled mailbox. Do not test with live customer accounts or activate payments.
+For synthetic users only, apply migration 0005 and configure a separately protected MFA key. Test enrollment with a real authenticator app, reject reused codes, use and reject reuse of backup codes, verify cross-device session invalidation, disable the factor with password and fresh code, and verify recovery cannot bypass MFA. Actual email verification/recovery delivery requires a verified mail provider and controlled mailbox; for free Render use the backend's optional HTTPS email transport. Do not test with live customer accounts or activate payments.
+
+
+## Downloadable staging-only packages
+
+Use the [isolated staging package workflow](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/workflows/devguard-staging-packages.yml).
+Select successful checksummed artifacts for the OS you need, never mix revisions.
+These packages embed the fixed Render HTTPS origin and staging banner and disable
+payment controls. Android uses a distinct application ID; Apple builds use
+separate bundle identifiers. Desktop staging artifacts are portable, not MSI or
+DEB installations, to avoid overwriting a normal build. The iOS archive is
+unsigned and not installable; use the simulator/source run or authorized signing.
+No staging artifact is a production-signed distribution. The manifest and
+SHA-256 file identify the commit, staging origin and bytes, not publisher trust.
+Use the physical device acceptance record above and only synthetic accounts.
