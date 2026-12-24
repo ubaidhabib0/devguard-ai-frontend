@@ -1,0 +1,28 @@
+name: Flutter live Render staging transport
+on:
+  push:
+    branches: [feature/devguard-native-flutter-v0.1]
+    paths:
+      - mobile/contract_test/render_staging_test.dart
+      - .github/workflows/render-staging-flutter.yml
+permissions:
+  contents: read
+concurrency:
+  group: render-staging-flutter-transport
+  cancel-in-progress: false
+jobs:
+  flutter-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: "3.50.3"
+      - run: flutter pub get --enforce-lockfile
+        working-directory: mobile
+      - run: flutter test --reporter expanded contract_test/render_staging_test.dart
+        working-directory: mobile

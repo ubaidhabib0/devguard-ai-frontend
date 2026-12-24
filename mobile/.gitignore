@@ -1,0 +1,14 @@
+.dart_tool/
+.flutter-plugins*
+.packages
+build/
+android/
+ios/
+linux/
+macos/
+windows/
+.metadata
+devguard-*.zip
+devguard-*.tar.gz
+
+dist/
