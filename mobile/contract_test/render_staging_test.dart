@@ -9,7 +9,7 @@ String randomHex() => List.generate(24, (_) => Random.secure().nextInt(256)
     .toRadixString(16).padLeft(2, '0')).join();
 
 void main() {
-  test('real Render staging Flutter client: accounts, ZIP, PDF, history and revocation', () async {
+  test('real Render staging Flutter client: accounts, ZIP, Shield, PDF, history and revocation', () async {
     final target = ApiTarget.build(staging: true,
       stagingOrigin: 'https://devguard-ai-staging.onrender.com');
     final api = DevGuardApi(target: target);
@@ -49,6 +49,32 @@ void main() {
       expect((await api.reportPdf(id)).take(5), [37, 80, 68, 70, 45]);
       expect((await api.history(kind: 'zip', status: 'completed'))['items'], hasLength(1));
       await expectLater(second.reportPdf(id), throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 404)));
+      final scan = await api.submit(
+        kind: 'phishing',
+        url: 'https://example.invalid/flutter-private-path?ref=flutter-private-query',
+        reputation: false,
+      );
+      final scanId = string(scan, 'id');
+      var shieldVerified = false;
+      for (var attempt = 0; attempt < 60; attempt++) {
+        final item = await api.assessment(scanId);
+        if (item['status'] == 'failed') fail('Shield staging assessment failed.');
+        if (item['status'] == 'completed') {
+          final report = object(item['results']);
+          expect(report['engine'], 'Shield phishing rules v1');
+          expect(report['contract_version'], 1);
+          expect(report['origin'], 'https://example.invalid');
+          expect(object(report['reputation'])['status'], 'skipped');
+          expect(jsonEncode(item).contains('flutter-private-'), isFalse);
+          shieldVerified = true;
+          break;
+        }
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+      expect(shieldVerified, isTrue);
+      expect((await api.reportPdf(scanId)).take(5), [37, 80, 68, 70, 45]);
+      await expectLater(second.reportPdf(scanId),
+          throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 404)));
       expect((await second.overview())['total'], 0);
       expect((await api.identityStatus())['mfa_enrollment_available'], true);
       expect((await api.changeClosureRequest(password, 'REQUEST'))['status'], 'pending');
