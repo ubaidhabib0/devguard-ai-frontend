@@ -20,3 +20,18 @@ a public issue.
 ## Authenticator and email
 
 If your authenticator code was already used, wait for the next 30-second code; check automatic time synchronization. Backup codes work once. Repeated invalid attempts temporarily lock factor checks. A password reset cannot disable MFA. If all factors are lost, contact the approved account support channel; do not share credentials, setup keys or codes in public issues. If identity-email delivery is unavailable, the service operator must configure and verify an approved mail sender.
+
+## Verification or reset message missing
+
+Confirm the account address and check spam. Wait two minutes before requesting
+another code. Use the latest code for its original purpose within 15 minutes.
+An accepted request does not confirm that an account exists or that mail
+was delivered. Only the approved test mailbox receives staging messages.
+After resetting your password, sign in again on every device. Keep your
+authenticator or a backup code available. Never send codes to support.
+
+## Shield screening unavailable
+
+Try again after a short delay. An unavailable scanner gives no verdict.
+Operators should check both service health reports and the linked environment
+group without copying credential values into logs or support tickets.

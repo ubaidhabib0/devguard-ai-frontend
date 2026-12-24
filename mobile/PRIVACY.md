@@ -23,8 +23,12 @@ or unnecessary personal data. The server stores assessment records and findings
 in its database. The worker discards queued ZIP payloads and full URL options
 on completion, failure or expiration. Reports remain associated with the
 account. Website assessments retain the requested target path. For new phishing
-assessments, history retains only the normalized origin; local heuristics use
-derived indicators. If an optional reputation lookup is explicitly approved
+assessments, history retains only the normalized origin; screening uses derived indicators. DevGuard staging sends the normalized
+origin, consent choice and credential-presence signal to the shared UBIX
+Shield API. Without reputation consent the private path and query stay out
+of that request. With consent and no embedded credentials, Shield can also
+receive the normalized path and query. Fragments and account tokens are
+excluded. Avoid submitting private URLs. If an optional reputation lookup is explicitly approved
 and a provider is configured, a full normalized URL without embedded
 credentials may be sent to that provider. Older records may differ.
 
@@ -54,3 +58,8 @@ credentials or reports through public GitHub issues.
 ## Identity security
 
 Email verification is explicitly requested and stores a verification timestamp and a short-lived hashed challenge. Authenticator enrollment is optional and stores an encrypted per-account setup secret, hashed backup codes and attempt/replay state. Codes are displayed only during initial enrollment. Password recovery does not bypass an active authenticator. The operator must finalize retention, encryption-key custody, recovery support and actual provider disclosures before release.
+
+When identity mail is enabled, the configured delivery provider receives the
+recipient address and message containing a single-use code. Staging is
+restricted to one approved mailbox. The Render configuration is prepared for
+Resend. Confirm the production provider and retention terms before launch.

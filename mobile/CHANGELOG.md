@@ -2,6 +2,13 @@
 
 ## Unreleased staging distribution automation
 
+- Enabled Shield v1 phishing checks for staging and verified URL privacy,
+  reputation opt-out and cross-account PDF isolation through the live API
+  and Flutter client.
+- Added a private staging inbox check for email verification, password reset,
+  code replay rejection and session revocation. Live delivery requires a
+  verified sender, restricted provider key and approved test mailbox.
+
 - Isolated live Render API and Flutter transport acceptance passed.
 - Separate, checksummed staging artifact workflow with pinned HTTPS origin,
   distinct Android/Apple package IDs and portable desktop distributions.
