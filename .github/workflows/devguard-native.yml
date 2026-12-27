@@ -73,8 +73,8 @@ jobs:
           - {os: ubuntu-latest, target: apk}
           - {os: ubuntu-latest, target: linux}
           - {os: windows-latest, target: windows}
-          - {os: macos-15, target: macos}
-          # Keep simulator validation independent of the ARM64 desktop runner pool.
+          - {os: macos-15-intel, target: macos}
+          # Use the Intel pool for both Apple jobs after ARM64 allocation failures.
           - {os: macos-15-intel, target: ios}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70

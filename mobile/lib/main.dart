@@ -79,6 +79,17 @@ class DevGuardApp extends StatelessWidget {
   );
 }
 
+class DevGuardMark extends StatelessWidget {
+  const DevGuardMark(this.size, {super.key});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/devguard.png', width: size, height: size,
+    excludeFromSemantics: true, filterQuality: FilterQuality.high,
+  );
+}
+
 class Brand extends StatelessWidget {
   const Brand({super.key, this.compact = false});
   final bool compact;
@@ -86,11 +97,7 @@ class Brand extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(
-        width: 44, height: 44,
-        decoration: BoxDecoration(color: mint, borderRadius: BorderRadius.circular(13)),
-        child: const Icon(Icons.shield_outlined, color: navy, size: 27),
-      ),
+      const DevGuardMark(44),
       if (!compact) ...[
         const SizedBox(width: 12),
         const Flexible(child: Column(
@@ -640,7 +647,7 @@ class _WorkspaceState extends State<Workspace> {
               decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: mint.withValues(alpha: .45), width: 2)),
               child: Center(child: Container(width: 104, height: 104,
                 decoration: BoxDecoration(shape: BoxShape.circle, color: mint.withValues(alpha: .12)),
-                child: const Icon(Icons.shield_outlined, size: 64, color: mint),
+                child: const DevGuardMark(72),
               )),
             ),
           ],
@@ -796,7 +803,10 @@ class _WorkspaceState extends State<Workspace> {
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Optional reputation check'),
           subtitle: const Text('With consent, an eligible full URL may be sent to the configured reputation provider.'),
           value: reputation, onChanged: loading ? null : (v) => setState(() => reputation = v)),
-        const Text('Shield service migration is under review. This app uses the current DevGuard assessment endpoint.', style: TextStyle(color: muted)),
+        Text(api.isStaging
+            ? 'DevGuard staging uses Shield AI for URL screening. Use synthetic URLs only.'
+            : 'DevGuard checks the URL through your configured assessment server.',
+          style: const TextStyle(color: muted)),
       ],
       const SizedBox(height: 14),
       FilledButton.icon(key: const Key('start-assessment'), onPressed: loading || (kind == 'website' && !authorized) ||
@@ -1497,7 +1507,7 @@ class _LoginScreenState extends State<LoginScreen> {
           if (c.maxWidth < 780) return Center(child: SizedBox(width: 460, child: form));
           return Row(children: [
             const Expanded(child: Padding(padding: EdgeInsets.only(right: 42), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(Icons.shield_outlined, size: 90, color: mint), SizedBox(height: 20),
+              DevGuardMark(90), SizedBox(height: 20),
               Text('Build with confidence.', style: TextStyle(fontSize: 48, height: 1.05, fontWeight: FontWeight.w800)),
               SizedBox(height: 16),
               Text('A security and quality workspace for software engineers. Inspect code, assess authorized web targets, and review evidence before you ship.', style: TextStyle(color: muted, height: 1.55, fontSize: 17)),

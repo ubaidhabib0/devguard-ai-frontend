@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5+8 — staging candidate
+
+- Add the UBIX shield and code mark to sign-in and dashboard screens, with Android legacy, adaptive and themed launcher icons.
+- Identify Shield AI screening in staging. Keep production messaging independent of the selected provider.
+- Use hosted macOS 15 Intel runners for Apple builds following repeated ARM64 allocation failures. Preserve native tests and package verification.
+
 ## Unreleased staging distribution automation
 
 - Enabled Shield v1 phishing checks for staging and verified URL privacy,

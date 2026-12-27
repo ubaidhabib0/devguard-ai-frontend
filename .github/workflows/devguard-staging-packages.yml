@@ -7,6 +7,8 @@ on:
       - 'mobile/scripts/build_staging.py'
       - 'mobile/scripts/tests/test_build_staging.py'
       - 'mobile/lib/**'
+      - 'mobile/assets/**'
+      - 'mobile/configure_platforms.py'
       - 'mobile/pubspec.yaml'
       - 'mobile/pubspec.lock'
 permissions:
@@ -24,8 +26,8 @@ jobs:
           - {os: ubuntu-latest, target: apk}
           - {os: ubuntu-latest, target: linux}
           - {os: windows-latest, target: windows}
-          - {os: macos-15, target: macos}
-          - {os: macos-15, target: ios}
+          - {os: macos-15-intel, target: macos}
+          - {os: macos-15-intel, target: ios}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
