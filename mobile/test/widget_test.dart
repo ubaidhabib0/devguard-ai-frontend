@@ -330,8 +330,8 @@ void main() {
     expect(api.passwordChanges, isEmpty);
     for (final item in [
       ('current-password', 'synthetic-password'),
-      ('new-password', 'replacement-password'),
-      ('confirm-password', 'replacement-password'),
+      ('new-password', 'Ab1!xy'),
+      ('confirm-password', 'Ab1!xy'),
     ]) {
       final field = find.byKey(Key(item.$1));
       await tester.ensureVisible(field);
@@ -340,7 +340,7 @@ void main() {
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await finishFrames(tester);
-    expect(api.passwordChanges, [['synthetic-password', 'replacement-password']]);
+    expect(api.passwordChanges, [['synthetic-password', 'Ab1!xy']]);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -408,8 +408,8 @@ void main() {
     final code = List.filled(43, 'a').join();
     for (final field in [
       ('recovery-code', code),
-      ('recovery-password', 'replacement-password'),
-      ('recovery-confirmation', 'replacement-password'),
+      ('recovery-password', 'Ab1!xy'),
+      ('recovery-confirmation', 'Ab1!xy'),
     ]) {
       final finder = find.byKey(Key(field.$1));
       await tester.ensureVisible(finder);
@@ -418,7 +418,7 @@ void main() {
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await finishFrames(tester);
-    expect(api.recoveryFinishes, [['fixture@example.org', code, 'replacement-password']]);
+    expect(api.recoveryFinishes, [['fixture@example.org', code, 'Ab1!xy']]);
     expect(find.text('Password reset. Sign in with your new password.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

@@ -1,5 +1,7 @@
 "use client";
 
+import { passwordHint, passwordRules } from "./password-policy";
+
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CircleCheck,
@@ -176,7 +178,7 @@ export default function Home() {
       {mobile && <button type="button" className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
       <aside className={`sidebar ${mobile ? "sidebar-open" : ""}`} aria-label="Workspace">
         <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); navigate("overview"); }}>
-          <span className="logo"><ShieldCheck size={23} strokeWidth={2} /></span><span>DevGuard<span className="brand-accent"> AI</span></span>
+          <span className="logo"><ShieldCheck size={23} strokeWidth={2} /></span><span>DevGuard<span className="brand-accent">-AI</span></span>
         </a>
         <nav aria-label="Main navigation">
           <span className="nav-heading">Workspace</span>{navGroup(workspace.slice(0, 2))}
@@ -211,7 +213,7 @@ export default function Home() {
             location.id ? <AssessmentView key={`${user?.id}-${location.id}`} id={location.id} back={() => navigate("history")} /> :
             <HistoryView key={user?.id} open={(id) => navigate("history", id)} start={() => navigate("project")} />}
         </main>
-        <footer className="page-footer"><span>DevGuard AI</span><span>Code quality · Website security · Phishing detection</span></footer>
+        <footer className="page-footer"><span>DevGuard-AI</span><span>Code quality · Website security · Phishing detection</span></footer>
       </div>
       {backupCodes.length > 0 && <BackupCodesDialog codes={backupCodes} done={() => {setBackupCodes([]);setAuthMode("login");}} />}
       {authMode && <AuthDialog mode={authMode} close={() => setAuthMode(null)} change={setAuthMode} onSuccess={(profile) => { profileRequest.current?.abort(); setUser(profile); setConfiguration(null); setConfigError(""); setAuthReady(true); setAuthMode(null); setBanner(""); }} />}
@@ -257,17 +259,18 @@ function AuthDialog({ mode, close, change, onSuccess }: { mode: "login" | "regis
   }
   return <dialog ref={dialog} onCancel={(event) => { event.preventDefault(); if (!busy) close(); }} aria-labelledby="auth-title">
     <div className="dialog-heading"><span className="logo"><ShieldCheck size={23} /></span><button className="icon-button" type="button" aria-label="Close sign-in dialog" disabled={busy} onClick={close}><X size={22} /></button></div>
-    <h2 id="auth-title">{recovering ? "Recover your account" : register ? "Create your account" : "Sign in to DevGuard"}</h2>
+    <h2 id="auth-title">{recovering ? "Recover your account" : register ? "Create your account" : "Sign in to DevGuard-AI"}</h2>
     <p>{register ? "Start your free security workspace." : "Access your assessments and reports."}</p>
     <form key={recovering ? recoveryEmail ? "finish" : "start" : mode} className="form-stack" onSubmit={submit}>
       {register && <label>Full name<input name="name" autoComplete="name" minLength={2} maxLength={80} required /></label>}
       {(!recovering || !recoveryEmail) && <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>}
-      {!recovering && <label>Password<input name="password" type="password" autoComplete={register ? "new-password" : "current-password"} minLength={register ? 12 : 1} maxLength={128} required />{register && <small>Use at least 12 characters.</small>}</label>}
+      {!recovering && <label>Password<input name="password" type="password" autoComplete={register ? "new-password" : "current-password"} {...(register ? passwordRules : {minLength: 1})} maxLength={128} required />{register && <small>{passwordHint}</small>}</label>}
       {!recovering && requiresFactor && <label>Authenticator or backup code<input name="mfa_code" type="password" autoComplete="one-time-code" maxLength={64} required /></label>}
       {recovering && recoveryEmail && <>
         <label>Recovery code<input name="code" type="password" autoComplete="one-time-code" minLength={43} maxLength={43} required /></label>
-        <label>New password<input name="new_password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
-        <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
+        <small>{passwordHint}</small>
+      <label>New password<input name="new_password" type="password" autoComplete="new-password" {...passwordRules} maxLength={128} required /></label>
+        <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" {...passwordRules} maxLength={128} required /></label>
       </>}
       {notice && <p role="status">{notice}</p>}
       {error && <ErrorNote message={error} />}
@@ -276,7 +279,7 @@ function AuthDialog({ mode, close, change, onSuccess }: { mode: "login" | "regis
     {!register && <button className="text-button" disabled={busy} onClick={() => {
       setRecovering(!recovering); setRecoveryEmail(""); setRequiresFactor(false);setError("");setNotice("");
     }}>{recovering ? "Back to sign in" : "Forgot password?"}</button>}
-    {!recovering && <div className="dialog-switch">{register ? "Already have an account?" : "New to DevGuard?"} <button className="text-button" disabled={busy} onClick={() => { setError(""); setRequiresFactor(false); setNotice(""); change(register ? "login" : "register"); }}>{register ? "Sign in" : "Create an account"}</button></div>}
+    {!recovering && <div className="dialog-switch">{register ? "Already have an account?" : "New to DevGuard-AI?"} <button className="text-button" disabled={busy} onClick={() => { setError(""); setRequiresFactor(false); setNotice(""); change(register ? "login" : "register"); }}>{register ? "Sign in" : "Create an account"}</button></div>}
   </dialog>;
 }
 
@@ -318,7 +321,7 @@ function OverviewView({ user, open, start }: { user: User | null; open: (view: V
   return <>
     <div className="dashboard-heading"><SectionHeading title="Security overview">{user ? "Track assessments, review findings, and run your next check." : "Assess code, review website security, and investigate suspicious links."}</SectionHeading>{user && <button className="button primary desktop-new" onClick={start}><ScanLine size={17} /> New assessment</button>}</div>
     <section className="hero" aria-labelledby="hero-title">
-      <div className="hero-copy"><div className="hero-label"><ShieldCheck size={15}/> DevGuard AI</div><h2 id="hero-title">Find security issues<br/>before they spread.</h2><p>Inspect source code, review website settings, and check suspicious URLs from one workspace.</p><div className="hero-actions"><button className="button hero-primary" onClick={start}>{user ? "Start an assessment" : "Get started"} <ArrowRight size={17}/></button><button className="button hero-secondary" onClick={() => open("phishing")}><Link2 size={16}/> Check a link</button></div></div>
+      <div className="hero-copy"><div className="hero-label"><ShieldCheck size={15}/> DevGuard-AI</div><h2 id="hero-title">Find security issues<br/>before they spread.</h2><p>Inspect source code, review website settings, and check suspicious URLs from one workspace.</p><div className="hero-actions"><button className="button hero-primary" onClick={start}>{user ? "Start an assessment" : "Get started"} <ArrowRight size={17}/></button><button className="button hero-secondary" onClick={() => open("phishing")}><Link2 size={16}/> Check a link</button></div></div>
       <Radar />
     </section>
     {user && <div className="stats-grid">{stats.map(({ title, icon: Icon, value, color }) => <div className="stat panel" key={title}><div className="stat-label"><span>{title}</span><span className={`tool-icon ${color}`}><Icon size={18}/></span></div><strong>{value ?? "—"}</strong></div>)}</div>}

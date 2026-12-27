@@ -1,7 +1,7 @@
 name: ubix_devguard_ai
 description: UBIX DevGuard AI native security and quality assessment workspace.
 publish_to: none
-version: 0.3.5+8
+version: 0.3.6+9
 environment:
   sdk: '>=3.11.0 <4.0.0'
 dependencies:
@@ -20,3 +20,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/devguard.png
+    - assets/ios.png
+    - assets/macos.png
+    - assets/linux.png
+    - assets/windows.png

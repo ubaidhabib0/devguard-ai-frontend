@@ -33,7 +33,7 @@ class DevGuardApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: api.isStaging ? 'UBIX DevGuard AI — STAGING' : 'UBIX DevGuard AI',
+    title: 'DevGuard-AI',
     builder: api.isStaging ? (context, child) => Column(children: [
       Material(color: orange, child: SafeArea(bottom: false, child: Container(
         key: const Key('staging-banner'), width: double.infinity,
@@ -85,7 +85,13 @@ class DevGuardMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Image.asset(
-    'assets/devguard.png', width: size, height: size,
+    switch (Platform.operatingSystem) {
+      'ios' => 'assets/ios.png',
+      'macos' => 'assets/macos.png',
+      'windows' => 'assets/windows.png',
+      'linux' => 'assets/linux.png',
+      _ => 'assets/devguard.png',
+    }, width: size, height: size,
     excludeFromSemantics: true, filterQuality: FilterQuality.high,
   );
 }
@@ -103,8 +109,7 @@ class Brand extends StatelessWidget {
         const Flexible(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('DEVGUARD AI', maxLines: 2, style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5, fontSize: 17)),
-            Text('by UBIX', style: TextStyle(color: muted, fontSize: 12)),
+            Text('DevGuard-AI', maxLines: 2, style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5, fontSize: 17)),
           ],
         )),
       ],
@@ -1064,9 +1069,9 @@ class _PasswordChangeDialogState extends State<PasswordChangeDialog> {
   }
 
   void submit() {
-    if (current.text.isEmpty || replacement.text.length < 12 ||
+    if (current.text.isEmpty || !validNewPassword(replacement.text) ||
         current.text == replacement.text || replacement.text != confirmation.text) {
-      setState(() => error = 'Enter your current password and matching, different new passwords of at least 12 characters.');
+      setState(() => error = 'Enter your current password and matching, different new passwords that meet the rules.');
       return;
     }
     Navigator.pop(context, (current.text, replacement.text));
@@ -1087,6 +1092,7 @@ class _PasswordChangeDialogState extends State<PasswordChangeDialog> {
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('All devices will sign out after a successful change.'),
       field('Current password', current, const Key('current-password')),
+      const Text(passwordHint, style: TextStyle(color: muted)),
       field('New password', replacement, const Key('new-password')),
       field('Confirm new password', confirmation, const Key('confirm-password')),
       if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: coral))),
@@ -1339,7 +1345,7 @@ class _RecoveryDialogState extends State<RecoveryDialog> {
   Future<void> submit() async {
     if (busy) return;
     if (!email.text.contains('@') || (requested &&
-        (code.text.trim().length != 43 || password.text.length < 12 || password.text != confirmation.text))) {
+        (code.text.trim().length != 43 || !validNewPassword(password.text) || password.text != confirmation.text))) {
       setState(() => error = 'Check the email, recovery code and matching new password.');
       return;
     }
@@ -1378,7 +1384,8 @@ class _RecoveryDialogState extends State<RecoveryDialog> {
         'Request a one-time recovery code for your account.', style: const TextStyle(color: muted)),
       if (requested) ...[
         secretField('Recovery code', code, const Key('recovery-code'), 43),
-        secretField('New password (12+ characters)', password, const Key('recovery-password'), 128),
+        const Text(passwordHint, style: TextStyle(color: muted)),
+        secretField('New password', password, const Key('recovery-password'), 128),
         secretField('Confirm new password', confirmation, const Key('recovery-confirmation'), 128),
       ],
       if (error != null) Padding(padding: const EdgeInsets.only(top: 12),
@@ -1429,8 +1436,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> submit() async {
     if (busy) return;
-    if (!email.text.contains('@') || password.text.isEmpty || (register && (name.text.trim().length < 2 || password.text.length < 12))) {
-      setState(() => error = 'Enter a valid email and password.${register ? " Registration requires a name and at least 12 password characters." : ""}');
+    if (!email.text.contains('@') || password.text.isEmpty || (register && (name.text.trim().length < 2 || !validNewPassword(password.text)))) {
+      setState(() => error = 'Enter a valid email and password.${register ? " Enter a name and follow the password rules." : ""}');
       return;
     }
     if (requiresFactor && factor.text.trim().isEmpty) {
@@ -1486,7 +1493,7 @@ class _LoginScreenState extends State<LoginScreen> {
               key: const Key('login-mfa-code'), controller: factor, obscureText: true, enabled: !busy,
               autocorrect: false, enableSuggestions: false, inputFormatters: [LengthLimitingTextInputFormatter(64)],
               decoration: const InputDecoration(labelText: 'Authenticator or backup code'))),
-            if (register) const Padding(padding: EdgeInsets.only(top: 8), child: Text('At least 12 characters.', style: TextStyle(color: muted))),
+            if (register) const Padding(padding: EdgeInsets.only(top: 8), child: Text(passwordHint, style: TextStyle(color: muted))),
             if (!register) Align(alignment: Alignment.centerRight, child: TextButton(
               key: const Key('forgot-password'), onPressed: busy ? null : recover, child: const Text('Forgot password?'))),
             if (notice != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(notice!, style: const TextStyle(color: mint))),

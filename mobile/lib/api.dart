@@ -4,6 +4,16 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+const passwordHint = 'Use 6–128 characters with uppercase and lowercase letters, a number and a special character such as ! or #.';
+
+bool validNewPassword(String value) {
+  final length = value.runes.length;
+  return length >= 6 && length <= 128 &&
+      RegExp('[a-z]').hasMatch(value) && RegExp('[A-Z]').hasMatch(value) &&
+      RegExp('[0-9]').hasMatch(value) &&
+      RegExp(r'[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]').hasMatch(value);
+}
+
 /// Fixed, trusted production API; never include server keys in client builds.
 const devguardOrigin = 'https://devguard-ai-backend-ylat.onrender.com';
 
@@ -257,6 +267,7 @@ class DevGuardApi {
   }
 
   Future<void> register(String name, String email, String password) async {
+    if (!validNewPassword(password)) throw const ApiFailure(422, passwordHint);
     await _request('POST', '/auth/register', data: {
       'name': name.trim(), 'email': email.trim(), 'password': password,
     });
@@ -280,9 +291,9 @@ class DevGuardApi {
   Future<void> changePassword(String current, String replacement) async {
     final generation = _sessionGeneration;
     if (current.isEmpty || current.length > 128 ||
-        replacement.length < 12 || replacement.length > 128 ||
+        !validNewPassword(replacement) ||
         current == replacement) {
-      throw const ApiFailure(422, 'Choose a different password of 12–128 characters.');
+      throw const ApiFailure(422, 'Choose a different password. $passwordHint');
     }
     try {
       await _request('POST', '/auth/password', authenticated: true, data: {
@@ -344,8 +355,8 @@ class DevGuardApi {
   Future<void> finishPasswordRecovery(String email, String code, String replacement) async {
     if (!email.contains('@') || email.length > 254 ||
         !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code) ||
-        replacement.length < 12 || replacement.length > 128) {
-      throw const ApiFailure(422, 'Enter the recovery code and a password of 12–128 characters.');
+        !validNewPassword(replacement)) {
+      throw const ApiFailure(422, 'Enter the recovery code. $passwordHint');
     }
     final generation = _sessionGeneration;
     try {

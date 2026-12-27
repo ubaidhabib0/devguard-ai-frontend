@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6+9 — university staging candidate
+
+- Display DevGuard-AI on all five platforms with individual launcher icons. Keep the environment banner and separate staging identifiers.
+- New passwords require 6–128 characters, uppercase and lowercase English letters, a digit and ASCII punctuation. Existing sign-in is unchanged.
+
 ## 0.3.5+8 — staging candidate
 
 - Add the UBIX shield and code mark to sign-in and dashboard screens, with Android legacy, adaptive and themed launcher icons.

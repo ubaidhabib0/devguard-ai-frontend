@@ -13,6 +13,13 @@ http.Response jsonResponse(Json data, [int status = 200]) =>
     http.Response(jsonEncode(data), status, headers: {'content-type': 'application/json'});
 
 void main() {
+  test('new credentials require all four classes and 6 to 128 characters', () {
+    expect(validNewPassword('Ab1!xy'), isTrue);
+    expect(validNewPassword('Ab1_${'x' * 124}'), isTrue);
+    for (final invalid in ['Ab1!x', 'abcdef1!', 'ABCDEF1!', 'Abcdef!', 'Abcde1 ', 'Ab1_${'x' * 125}']) {
+      expect(validNewPassword(invalid), isFalse);
+    }
+  });
   test('native login uses bearer only; login and profile use the official origin', () async {
     final api = DevGuardApi(client: MockClient((request) async {
       expect(request.url.origin, devguardOrigin);
@@ -172,7 +179,7 @@ void main() {
       expect(request.url.path, '/api/v1/auth/password');
       expect(request.method, 'POST');
       expect(request.headers['Authorization'], 'Bearer fixture');
-      expect(jsonDecode(request.body), {'current_password': 'fixture', 'new_password': 'new-fixture-password'});
+      expect(jsonDecode(request.body), {'current_password': 'fixture', 'new_password': 'New-fixture-7!'});
       changes++;
       return http.Response('', status);
     }));
@@ -180,10 +187,10 @@ void main() {
     await api.login('test@example.org', 'fixture');
     await expectLater(api.changePassword('fixture', 'short'), throwsA(isA<ApiFailure>()));
     expect(changes, 0);
-    await expectLater(api.changePassword('fixture', 'new-fixture-password'), throwsA(isA<ApiFailure>()));
+    await expectLater(api.changePassword('fixture', 'New-fixture-7!'), throwsA(isA<ApiFailure>()));
     expect(api.signedIn, true);
     status = 204;
-    await api.changePassword('fixture', 'new-fixture-password');
+    await api.changePassword('fixture', 'New-fixture-7!');
     expect(api.signedIn, false);
     expect(changes, 2);
   });
@@ -253,7 +260,7 @@ void main() {
     await expectLater(api.login('test@example.org', 'fixture-password'), throwsA(isA<ApiFailure>()));
     expect(credentialRequests, 0);
     mode = 'redirect';
-    await expectLater(api.register('Fixture', 'test@example.org', 'fixture-password'), throwsA(isA<ApiFailure>()));
+    await expectLater(api.register('Fixture', 'test@example.org', 'Fixture-password-7!'), throwsA(isA<ApiFailure>()));
     expect(credentialRequests, 0);
     mode = 'staging';
     await api.login('test@example.org', 'fixture-password');
@@ -308,18 +315,18 @@ void main() {
         return jsonResponse({'message': 'If eligible, check email.'}, 202);
       }
       expect(request.url.path, '/api/v1/auth/password/recovery/finish');
-      expect(jsonDecode(request.body), {'email': 'fixture@example.org', 'code': code, 'new_password': 'replacement-password'});
+      expect(jsonDecode(request.body), {'email': 'fixture@example.org', 'code': code, 'new_password': 'Ab1!xy'});
       return http.Response('sensitive fixture', finishStatus);
     }));
     addTearDown(api.dispose);
     await api.requestPasswordRecovery('fixture@example.org');
-    await expectLater(api.finishPasswordRecovery('fixture@example.org', 'bad', 'replacement-password'),
+    await expectLater(api.finishPasswordRecovery('fixture@example.org', 'bad', 'Ab1!xy'),
       throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 422)));
     expect(calls, 1);
-    await expectLater(api.finishPasswordRecovery('fixture@example.org', code, 'replacement-password'),
+    await expectLater(api.finishPasswordRecovery('fixture@example.org', code, 'Ab1!xy'),
       throwsA(isA<ApiFailure>().having((e) => e.message, 'safe detail', isNot(contains('sensitive')))));
     finishStatus = 204;
-    await api.finishPasswordRecovery('fixture@example.org', code, 'replacement-password');
+    await api.finishPasswordRecovery('fixture@example.org', code, 'Ab1!xy');
     expect(calls, 3);
   });
 

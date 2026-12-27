@@ -75,7 +75,7 @@ class CandidateTests(unittest.TestCase):
             if tool == "heat":
                 output.write_text(
                     '<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">'
-                    '<Fragment><File Source="$(var.BundlePath)/ubix_devguard_ai.exe"/>'
+                    '<Fragment><File Source="$(var.BundlePath)/DevGuard-AI.exe"/>'
                     '</Fragment></Wix>', encoding="utf-8")
             elif tool == "light":
                 output.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1") + b"fixture")
@@ -130,7 +130,7 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(package, "ubix-devguard-ai-development")
         result = subprocess.check_output(["dpkg-deb", "--contents", str(deb)], text=True)
         self.assertIn("./usr/bin/ubix-devguard-ai-development", result)
-        self.assertIn("./opt/ubix/devguard-ai-development/bundle/ubix_devguard_ai", result)
+        self.assertIn("./opt/ubix/devguard-ai-development/bundle/DevGuard-AI", result)
         candidate.verify(self.root, "linux")
 
 

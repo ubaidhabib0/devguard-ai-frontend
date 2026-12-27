@@ -91,7 +91,7 @@ test("password recovery validates confirmation and returns to sign-in without re
     }
     if(path.endsWith("/auth/password/recovery/finish")) {
       finished++;
-      expect(route.request().postDataJSON()).toEqual({email:user.email,code:"r".repeat(43),new_password:"replacement-fixture-password"});
+      expect(route.request().postDataJSON()).toEqual({email:user.email,code:"r".repeat(43),new_password:"Replacement-fixture-7!"});
       return route.fulfill({status:204});
     }
     return json(route,{detail:"Not configured"},503);
@@ -107,12 +107,12 @@ test("password recovery validates confirmation and returns to sign-in without re
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("status")).toContainText("If eligible");
   await dialog.getByLabel("Recovery code").fill("r".repeat(43));
-  await dialog.getByLabel("New password",{exact:true}).fill("replacement-fixture-password");
-  await dialog.getByLabel("Confirm new password").fill("different-fixture-password");
+  await dialog.getByLabel("New password",{exact:true}).fill("Replacement-fixture-7!");
+  await dialog.getByLabel("Confirm new password").fill("Different-fixture-7!");
   await dialog.getByRole("button",{name:"Reset password"}).click();
   await expect(dialog.getByText("Passwords must match.")).toBeVisible();
   expect(finished).toBe(0);
-  await dialog.getByLabel("Confirm new password").fill("replacement-fixture-password");
+  await dialog.getByLabel("Confirm new password").fill("Replacement-fixture-7!");
   await dialog.getByRole("button",{name:"Reset password"}).click();
   await expect(dialog.getByRole("heading",{name:"Sign in to DevGuard"})).toBeVisible();
   await expect(dialog.getByRole("status")).toContainText("Password reset");
@@ -164,7 +164,7 @@ test("password change validates confirmation, posts only required fields and cle
     if(path.endsWith("/auth/closure-request")) return json(route,{status:"none"});
     if(path.endsWith("/auth/password")) {
       attempts++;
-      expect(route.request().postDataJSON()).toEqual({current_password:"fixture-current-password",new_password:"replacement-fixture-password"});
+      expect(route.request().postDataJSON()).toEqual({current_password:"fixture-current-password",new_password:"Replacement-fixture-7!"});
       signedIn=false;
       return route.fulfill({status:204});
     }
@@ -173,12 +173,12 @@ test("password change validates confirmation, posts only required fields and cle
   await page.goto("/#account");
   const form=page.locator("section").filter({has:page.getByRole("heading",{name:"Change password"})});
   await form.getByLabel("Current password",{exact:true}).fill("fixture-current-password");
-  await form.getByLabel("New password",{exact:true}).fill("replacement-fixture-password");
-  await form.getByLabel("Confirm new password").fill("different-fixture-password");
+  await form.getByLabel("New password",{exact:true}).fill("Replacement-fixture-7!");
+  await form.getByLabel("Confirm new password").fill("Different-fixture-7!");
   await form.getByRole("button",{name:"Change password"}).click();
   await expect(page.getByRole("alert").filter({hasText:"Passwords must match."})).toBeVisible();
   expect(attempts).toBe(0);
-  await form.getByLabel("Confirm new password").fill("replacement-fixture-password");
+  await form.getByLabel("Confirm new password").fill("Replacement-fixture-7!");
   await form.getByRole("button",{name:"Change password"}).click();
   await expect(page.getByRole("dialog").getByRole("heading",{name:"Sign in to DevGuard"})).toBeVisible();
   // The public sign-in gate retains the route heading. The protected

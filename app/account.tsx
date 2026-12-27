@@ -1,5 +1,7 @@
 "use client";
 
+import { passwordHint, passwordRules } from "./password-policy";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ShieldCheck, LockKeyhole, LoaderCircle } from "lucide-react";
 import { api, ApiError, post, type User } from "./api";
@@ -129,8 +131,9 @@ export function AccountSettings({ user, onSignOut, onBackupCodes, onProfile }: {
           void run(async () => { await post<void>("/auth/password", { current_password: data.current_password, new_password: data.new_password }); onSignOut(); });
         }}>
           <label>Current password<input name="current_password" type="password" autoComplete="current-password" maxLength={128} required /></label>
-          <label>New password<input name="new_password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
-          <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
+          <small>{passwordHint}</small>
+      <label>New password<input name="new_password" type="password" autoComplete="new-password" {...passwordRules} maxLength={128} required /></label>
+          <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" {...passwordRules} maxLength={128} required /></label>
           <button className="button primary" disabled={busy}>Change password</button>
         </form>
       </section>

@@ -58,7 +58,7 @@ def smoke(origin, archive):
     def account(label):
         slug = label.lower().replace(" ", "-")
         email = f"{slug}-{secrets.token_hex(8)}@example.org"
-        password = secrets.token_urlsafe(24)
+        password = "Az7!" + secrets.token_urlsafe(24)
         credentials = {"email": email, "password": password}
         request("/auth/register", method="POST", data={"name": label, **credentials}, status=201)
         token = request("/auth/login", method="POST", data=credentials)["access_token"]
@@ -89,7 +89,7 @@ def smoke(origin, archive):
     request(path, token=other, status=404)
     request(path + "/pdf", token=other, status=404)
     assert request("/assessments/overview", token=other)["total"] == 0
-    replacement = secrets.token_urlsafe(24)
+    replacement = "Az7!" + secrets.token_urlsafe(24)
     request("/auth/password", method="POST", token=token, data={"current_password": owner["password"], "new_password": replacement}, status=204)
     request("/auth/me", token=token, status=401)
     request("/auth/login", method="POST", data=owner, status=401)

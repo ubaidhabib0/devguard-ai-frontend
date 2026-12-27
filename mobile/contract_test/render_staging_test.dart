@@ -18,7 +18,7 @@ void main() {
     addTearDown(second.dispose);
     final email = 'flutter-stage-${randomHex()}@example.org';
     final otherEmail = 'flutter-stage-${randomHex()}@example.org';
-    final password = randomHex();
+    final password = 'Az7!${randomHex()}';
     var registered = false;
     var otherRegistered = false;
     try {

@@ -1,4 +1,5 @@
 """Create development-only distributions; never imply publisher signing."""
+from contextlib import contextmanager, nullcontext
 import argparse
 import hashlib
 import json
@@ -34,8 +35,23 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+@contextmanager
+def distribution_name(bundle, target):
+    # Keep Flutter's original runner name for later native integration tests.
+    suffix = {"windows": ".exe", "linux": "", "macos": ".app"}[target]
+    original = bundle / ("ubix_devguard_ai" + suffix)
+    named = bundle / ("DevGuard-AI" + suffix)
+    if named.exists() or not original.exists():
+        raise ValueError(f"Unexpected {target} runner layout")
+    original.rename(named)
+    try:
+        yield named
+    finally:
+        named.rename(original)
+
+
 def linux_deb(bundle, output, release, number):
-    if not (bundle / "ubix_devguard_ai").is_file():
+    if not (bundle / "DevGuard-AI").is_file():
         raise ValueError("Linux bundle does not contain the application executable")
     with tempfile.TemporaryDirectory(prefix="devguard-deb-") as directory:
         staging = Path(directory)
@@ -46,7 +62,7 @@ def linux_deb(bundle, output, release, number):
             "Architecture: amd64\nMaintainer: UBIX\n"
             "Depends: libgtk-3-0t64 | libgtk-3-0, libstdc++6\n"
             "Section: utils\nPriority: optional\n"
-            "Description: UBIX DevGuard AI development candidate (not publisher signed)\n",
+            "Description: UBIX DevGuard-AI development candidate (not publisher signed)\n",
             encoding="utf-8",
         )
         installed = staging / "opt/ubix/devguard-ai-development/bundle"
@@ -54,19 +70,22 @@ def linux_deb(bundle, output, release, number):
         shutil.copytree(bundle, installed, symlinks=True)
         launcher = staging / "usr/bin/ubix-devguard-ai-development"
         launcher.parent.mkdir(parents=True)
-        launcher.write_text('#!/bin/sh\nexec /opt/ubix/devguard-ai-development/bundle/ubix_devguard_ai "$@"\n', encoding="utf-8")
+        launcher.write_text('#!/bin/sh\nexec /opt/ubix/devguard-ai-development/bundle/DevGuard-AI "$@"\n', encoding="utf-8")
         launcher.chmod(0o755)
         desktop = staging / "usr/share/applications/ubix-devguard-ai-development.desktop"
         desktop.parent.mkdir(parents=True)
-        desktop.write_text("[Desktop Entry]\nType=Application\nName=DevGuard AI (Development)\n"
-                           "Exec=ubix-devguard-ai-development\nTerminal=false\nCategories=Development;\n",
+        icon = staging / "usr/share/icons/hicolor/512x512/apps/ubix-devguard-ai-development.png"
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "assets/linux/512.png", icon)
+        desktop.write_text("[Desktop Entry]\nType=Application\nName=DevGuard-AI\n"
+                           "Icon=ubix-devguard-ai-development\nExec=ubix-devguard-ai-development\nTerminal=false\nCategories=Development;\n",
                            encoding="utf-8")
         subprocess.run(["dpkg-deb", "--build", "--root-owner-group", str(staging), str(output)], check=True)
     subprocess.run(["dpkg-deb", "--info", str(output)], check=True)
 
 
 def windows_msi(bundle, output, release):
-    if not (bundle / "ubix_devguard_ai.exe").is_file():
+    if not (bundle / "DevGuard-AI.exe").is_file():
         raise ValueError("Windows bundle does not contain the application executable")
     # GitHub Windows runners provide WiX 3.14. Use the installed toolchain,
     # never download an unchecked installer compiler from another source.
@@ -84,21 +103,23 @@ def windows_msi(bundle, output, release):
         files = staging / "files.wxs"
         product.write_text(f'''<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="UBIX DevGuard AI (Development)" Language="1033"
+  <Product Id="*" Name="DevGuard-AI" Language="1033"
            Version="{release}" Manufacturer="UBIX"
            UpgradeCode="1c76854c-9763-46d8-b413-b58fd1e14fa2">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
+    <Icon Id="DevGuardIcon.ico" SourceFile="{ROOT / 'assets/windows/app_icon.ico'}"/>
+    <Property Id="ARPPRODUCTICON" Value="DevGuardIcon.ico"/>
     <MajorUpgrade DowngradeErrorMessage="A newer DevGuard development build is installed."/>
     <MediaTemplate EmbedCab="yes"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="UBIXFolder" Name="UBIX">
-          <Directory Id="INSTALLDIR" Name="DevGuard AI Development"/>
+          <Directory Id="INSTALLDIR" Name="DevGuard-AI"/>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder"/>
     </Directory>
-    <Feature Id="MainFeature" Title="DevGuard AI development files" Level="1">
+    <Feature Id="MainFeature" Title="DevGuard-AI development files" Level="1">
       <ComponentGroupRef Id="DevGuardFiles"/>
     </Feature>
   </Product>
@@ -113,12 +134,12 @@ def windows_msi(bundle, output, release):
         ET.register_namespace("", namespace)
         harvested = ET.parse(files)
         matches = [element for element in harvested.iter(f"{{{namespace}}}File")
-                   if element.get("Source", "").replace(chr(92), "/").rsplit("/", 1)[-1] == "ubix_devguard_ai.exe"]
+                   if element.get("Source", "").replace(chr(92), "/").rsplit("/", 1)[-1] == "DevGuard-AI.exe"]
         if len(matches) != 1:
             raise ValueError("Expected one harvested application executable")
         ET.SubElement(matches[0], f"{{{namespace}}}Shortcut", {
-            "Id": "DevGuardShortcut", "Name": "DevGuard AI (Development)",
-            "Directory": "ProgramMenuFolder", "Advertise": "yes", "WorkingDirectory": "INSTALLDIR",
+            "Id": "DevGuardShortcut", "Name": "DevGuard-AI",
+            "Directory": "ProgramMenuFolder", "Advertise": "yes", "Icon": "DevGuardIcon.ico", "WorkingDirectory": "INSTALLDIR",
         })
         harvested.write(files, encoding="utf-8", xml_declaration=True)
         for source in (product, files):
@@ -142,7 +163,7 @@ def mac_dmg(source, output):
         staging.mkdir()
         subprocess.run(["ditto", str(source), str(staging / source.name)], check=True)
         (staging / "Applications").symlink_to("/Applications")
-        subprocess.run(["hdiutil", "create", "-volname", "DevGuard AI Development",
+        subprocess.run(["hdiutil", "create", "-volname", "DevGuard-AI",
                         "-srcfolder", str(staging), "-format", "UDZO", str(output)], check=True)
         subprocess.run(["hdiutil", "verify", str(output)], check=True)
         mount = Path(directory) / "mount"
@@ -169,18 +190,21 @@ def package(root, target):
         shutil.copy2(root / "build/app/outputs/bundle/release/app-release.aab", paths[1])
     elif target == "linux":
         bundle = root / "build/linux/x64/release/bundle"
-        shutil.make_archive(str(paths[0]).removesuffix(".tar.gz"), "gztar", root_dir=bundle.parent, base_dir=bundle.name)
-        linux_deb(bundle, paths[1], release, number)
+        with distribution_name(bundle, target):
+            shutil.make_archive(str(paths[0]).removesuffix(".tar.gz"), "gztar", root_dir=bundle.parent, base_dir=bundle.name)
+            linux_deb(bundle, paths[1], release, number)
     elif target == "windows":
         bundle = root / "build/windows/x64/runner/Release"
-        shutil.make_archive(str(paths[0]).removesuffix(".zip"), "zip", root_dir=bundle)
-        windows_msi(bundle, paths[1], release)
+        with distribution_name(bundle, target):
+            shutil.make_archive(str(paths[0]).removesuffix(".zip"), "zip", root_dir=bundle)
+            windows_msi(bundle, paths[1], release)
     else:
         source = (root / "build/ios/iphoneos/Runner.app" if target == "ios"
                   else root / "build/macos/Build/Products/Release/ubix_devguard_ai.app")
-        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(source), str(paths[0])], check=True)
-        if target == "macos":
-            mac_dmg(source, paths[1])
+        with (distribution_name(source.parent, target) if target == "macos" else nullcontext(source)) as app:
+            subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(paths[0])], check=True)
+            if target == "macos":
+                mac_dmg(app, paths[1])
     packages = []
     for path in paths:
         if not path.is_file() or path.is_symlink() or path.stat().st_size <= 0:

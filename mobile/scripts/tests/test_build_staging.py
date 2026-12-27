@@ -36,7 +36,7 @@ class StagingPackageTests(unittest.TestCase):
         self.assertIn("--dart-define=DEVGUARD_STAGING_ORIGIN=https://devguard-ai-staging.onrender.com",args)
         self.assertNotIn("--dart-define=DEVGUARD_DIRECT_DESKTOP_BILLING=true",args)
         self.assertIn("com.ubix.ubix_devguard_ai.staging",gradle.read_text())
-        self.assertIn("DevGuard AI Staging",manifest.read_text())
+        self.assertIn('android:label="DevGuard-AI"', manifest.read_text())
         self.assertTrue(staging.verify(self.root,"apk")["payments_disabled"])
         with self.assertRaises(ValueError):
             staging.separate_identity(self.root,"apk")
@@ -48,7 +48,7 @@ class StagingPackageTests(unittest.TestCase):
         plist=self.put("macos/Runner/Info.plist",plistlib.dumps({"CFBundleName":"DevGuard AI"}))
         staging.separate_identity(self.root,"macos")
         self.assertIn("com.ubix.ubixDevguardAi.staging",config.read_text())
-        self.assertEqual(plistlib.loads(plist.read_bytes())["CFBundleDisplayName"],"DevGuard AI Staging")
+        self.assertEqual(plistlib.loads(plist.read_bytes())["CFBundleDisplayName"],"DevGuard-AI")
         project=self.put("ios/Runner.xcodeproj/project.pbxproj",(
             "PRODUCT_BUNDLE_IDENTIFIER = com.ubix.ubixDevguardAi;\n"
             "PRODUCT_BUNDLE_IDENTIFIER = com.ubix.ubixDevguardAi;\n"

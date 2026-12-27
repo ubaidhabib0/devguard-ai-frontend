@@ -134,8 +134,8 @@ void main() {
     await button(find.byKey(const Key('submit-recovery')));
     expect(api.recoveryRequests, ['fixture@example.org']);
     final code = List.filled(43, 'a').join();
-    for (final field in [('recovery-code', code), ('recovery-password', 'replacement-password'),
-      ('recovery-confirmation', 'replacement-password')]) {
+    for (final field in [('recovery-code', code), ('recovery-password', 'Ab1!xy'),
+      ('recovery-confirmation', 'Ab1!xy')]) {
       tester.widget<TextField>(find.byKey(Key(field.$1))).controller!.text = field.$2;
     }
     await finishFrames(tester);
@@ -143,7 +143,7 @@ void main() {
     final recoveryCompletion = pendingDialogAction;
     if (recoveryCompletion != null) await recoveryCompletion.timeout(const Duration(seconds: 10));
     await finishFrames(tester);
-    expect(api.recoveryFinishes, [['fixture@example.org', code, 'replacement-password']]);
+    expect(api.recoveryFinishes, [['fixture@example.org', code, 'Ab1!xy']]);
     expect(find.text('Password reset. Sign in with your new password.'), findsOneWidget);
     api.requireFactor = true;
     tester.widget<TextField>(find.byKey(const Key('email'))).controller!.text = 'fixture@example.org';

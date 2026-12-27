@@ -53,8 +53,8 @@ void main() {
     addTearDown(other.dispose);
     final suffix = DateTime.now().microsecondsSinceEpoch;
     final email = 'dart-owner-$suffix@example.org';
-    const password = 'synthetic-contract-password-only';
-    const replacement = 'synthetic-replacement-password-only';
+    const password = 'Ab1!xy';
+    const replacement = 'Zp#9k7';
     await owner.register('Contract owner', email, password);
     await other.register('Contract other', 'dart-other-$suffix@example.org', password);
     expect((await owner.login(email, password))['email'], email);

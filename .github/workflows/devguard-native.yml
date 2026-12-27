@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: ubaidhabib0/devguard-ai-backend
-          ref: b0af0351638a7e13a71b41a27cb1628e3399506d
+          ref: a9a2ebc8f372e57db8defeb3e4da5c25253ca0b9
           path: backend-contract
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -126,19 +126,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $msi = (Resolve-Path 'mobile/dist/devguard-windows-development.msi').Path
-          $installDir = Join-Path $env:ProgramFiles 'UBIX/DevGuard AI Development'
+          $installDir = Join-Path $env:ProgramFiles 'UBIX/DevGuard-AI'
           if (Test-Path $installDir) { throw 'Unexpected existing development installation' }
           $installed = $false
           try {
             $process = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "MSI installation failed ($($process.ExitCode))" }
             $installed = $true
-            if (!(Test-Path (Join-Path $installDir 'ubix_devguard_ai.exe'))) { throw 'Missing installed application' }
+            if (!(Test-Path (Join-Path $installDir 'DevGuard-AI.exe'))) { throw 'Missing installed application' }
             if (!(Test-Path (Join-Path $installDir 'flutter_windows.dll'))) { throw 'Missing installed Flutter runtime' }
           } finally {
             if ($installed) {
               $process = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
-              if ($process.ExitCode -ne 0 -or (Test-Path (Join-Path $installDir 'ubix_devguard_ai.exe'))) {
+              if ($process.ExitCode -ne 0 -or (Test-Path (Join-Path $installDir 'DevGuard-AI.exe'))) {
                 throw 'MSI uninstallation failed'
               }
             }
@@ -152,7 +152,7 @@ jobs:
           trap 'rm -rf "$staged"' EXIT
           dpkg-deb --extract mobile/dist/devguard-linux-development.deb "$staged"
           test -x "$staged/usr/bin/ubix-devguard-ai-development"
-          test -x "$staged/opt/ubix/devguard-ai-development/bundle/ubix_devguard_ai"
+          test -x "$staged/opt/ubix/devguard-ai-development/bundle/DevGuard-AI"
       - name: Native Linux integration test
         if: matrix.target == 'linux'
         timeout-minutes: 15

@@ -1,4 +1,5 @@
 """Build isolated, portable development staging packages; never sign a release."""
+from contextlib import nullcontext
 import argparse
 import json
 import os
@@ -9,7 +10,7 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 
-from package_candidate import ROOT, sha256, version
+from package_candidate import ROOT, distribution_name, sha256, version
 
 ORIGIN = "https://devguard-ai-staging.onrender.com"
 DEFINES = ["--dart-define=DEVGUARD_STAGING=true",
@@ -34,7 +35,7 @@ def update_once(path, pattern, replacement):
 
 def rename_plist(path):
     data = plistlib.loads(path.read_bytes())
-    data["CFBundleDisplayName"] = "DevGuard AI Staging"
+    data["CFBundleDisplayName"] = "DevGuard-AI"
     path.write_bytes(plistlib.dumps(data))
 
 
@@ -53,7 +54,7 @@ def separate_identity(root, target):
             raise ValueError("Missing Android application")
         ns = "http://schemas.android.com/apk/res/android"
         ET.register_namespace("android", ns)
-        app.set("{" + ns + "}label", "DevGuard AI Staging")
+        app.set("{" + ns + "}label", "DevGuard-AI")
         tree.write(path, encoding="utf-8", xml_declaration=True)
     elif target == "macos":
         update_once(root / "macos/Runner/Configs/AppInfo.xcconfig",
@@ -93,12 +94,14 @@ def build(root, target):
         bundle = root / "build/linux/x64/release/bundle"
         if not (bundle / "ubix_devguard_ai").is_file():
             raise ValueError("Missing Linux staging executable")
-        shutil.make_archive(str(path).removesuffix(".tar.gz"), "gztar", root_dir=bundle.parent, base_dir=bundle.name)
+        with distribution_name(bundle, target):
+            shutil.make_archive(str(path).removesuffix(".tar.gz"), "gztar", root_dir=bundle.parent, base_dir=bundle.name)
     elif target == "windows":
         bundle = root / "build/windows/x64/runner/Release"
         if not (bundle / "ubix_devguard_ai.exe").is_file():
             raise ValueError("Missing Windows staging executable")
-        shutil.make_archive(str(path).removesuffix(".zip"), "zip", root_dir=bundle)
+        with distribution_name(bundle, target):
+            shutil.make_archive(str(path).removesuffix(".zip"), "zip", root_dir=bundle)
     else:
         source = (root / "build/ios/iphoneos/Runner.app" if target == "ios" else
                   root / "build/macos/Build/Products/Release/ubix_devguard_ai.app")
@@ -108,7 +111,8 @@ def build(root, target):
         fields = plistlib.loads(info.read_bytes())
         if not fields.get("CFBundleIdentifier", "").endswith(".staging"):
             raise ValueError("Apple staging artifact must have a separate bundle identity")
-        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(source), str(path)], check=True)
+        with (distribution_name(source.parent, target) if target == "macos" else nullcontext(source)) as app:
+            subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(path)], check=True)
     if not path.is_file() or not path.stat().st_size:
         raise ValueError("Missing staging package")
     digest = sha256(path)
