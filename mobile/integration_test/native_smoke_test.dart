@@ -17,7 +17,7 @@ Future<void> finishFrames(WidgetTester tester) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized()
-    ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
+    .framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
   testWidgets('Native executable renders and executes fixture-backed workflows', (tester) async {
     final api = FixtureApi();
     final files = FixtureFiles();
