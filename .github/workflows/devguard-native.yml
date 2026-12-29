@@ -169,7 +169,15 @@ jobs:
         timeout-minutes: 15
         shell: bash
         working-directory: mobile
-        run: flutter test --reporter expanded integration_test/native_smoke_test.dart -d macos
+        run: |
+          set -euo pipefail
+          # Flutter may fail to foreground its debug bundle after packaging.
+          # Activate only the already-running test process, never a second copy.
+          xcrun swiftc scripts/focus_macos.swift -o "$RUNNER_TEMP/devguard-focus"
+          "$RUNNER_TEMP/devguard-focus" "$PWD/build/macos/Build/Products/Debug/ubix_devguard_ai.app" &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          caffeinate -di flutter test --reporter expanded integration_test/native_smoke_test.dart -d macos
       - name: Native Android emulator integration test
         if: matrix.target == 'apk'
         timeout-minutes: 25

@@ -11,6 +11,7 @@ void main() {
   testWidgets('Native executable renders and executes fixture-backed workflows', (tester) async {
     final api = FixtureApi();
     final files = FixtureFiles();
+    debugPrint('Native smoke: Mount app');
     await tester.pumpWidget(DevGuardApp(api: api, files: files));
     await finishFrames(tester);
     expect(find.text('Welcome back'), findsOneWidget);
@@ -41,6 +42,7 @@ void main() {
       await finishFrames(tester);
     }
 
+    debugPrint('Native smoke: Sign in');
     final email = tester.widget<TextField>(find.byKey(const Key('email'))).controller!;
     final password = tester.widget<TextField>(find.byKey(const Key('password'))).controller!;
     email.text = 'fixture@example.org';
@@ -54,6 +56,7 @@ void main() {
     expect(api.loginPassword, 'synthetic-password');
     expect(find.text('Security workspace'), findsOneWidget);
 
+    debugPrint('Native smoke: ZIP assessment and consent');
     await button(find.byKey(const Key('new-assessment')));
     final zipTitle = find.text('Project ZIP');
     await tester.ensureVisible(zipTitle);
@@ -74,12 +77,14 @@ void main() {
     expect(api.uploads, 1);
     expect(api.uploadedFilename, 'fixture.zip');
     expect(api.uploadedBytes, [0x50, 0x4b, 0x03, 0x04, 0x01]);
+    debugPrint('Native smoke: PDF export');
     await button(find.byKey(const Key('export-pdf')));
     expect(api.pdfRequests, [FixtureApi.reportId], reason: 'PDF endpoint receives the submitted report ID.');
     expect(files.savedIds, [FixtureApi.reportId], reason: 'Native file adapter receives the completed report ID.');
     expect(files.savedBytes.single, [37, 80, 68, 70, 45], reason: 'PDF bytes reach the file adapter unchanged.');
     expect(find.text('PDF report saved.'), findsOneWidget);
 
+    debugPrint('Native smoke: Account and verification');
     if (find.byType(NavigationBar).evaluate().isNotEmpty) {
       final nav = tester.widget<NavigationBar>(find.byType(NavigationBar));
       expect(nav.onDestinationSelected, isNotNull);
@@ -103,6 +108,7 @@ void main() {
     if (identityCompletion != null) await identityCompletion.timeout(const Duration(seconds: 10));
     await finishFrames(tester);
 
+    debugPrint('Native smoke: Closure and withdrawal');
     for (final step in [('request-closure', 'REQUEST'), ('withdraw-closure', 'WITHDRAW')]) {
       await button(find.byKey(Key(step.$1)), waitForAction: false);
       final submit = find.byKey(const Key('submit-closure'));
@@ -121,6 +127,7 @@ void main() {
     }
     expect(api.closureChanges, [['synthetic-password', 'REQUEST'], ['synthetic-password', 'WITHDRAW']]);
     expect(api.signedIn, true);
+    debugPrint('Native smoke: Revoke sessions');
     await button(find.byKey(const Key('revoke-all')), waitForAction: false);
     await button(find.byKey(const Key('confirm-revoke')));
     final completion = pendingDialogAction;
@@ -128,6 +135,7 @@ void main() {
     await finishFrames(tester);
     expect(api.revocations, 1);
     expect(find.text('Welcome back'), findsOneWidget);
+    debugPrint('Native smoke: Recovery');
     await button(find.byKey(const Key('forgot-password')), waitForAction: false);
     tester.widget<TextField>(find.byKey(const Key('recovery-email'))).controller!.text = 'fixture@example.org';
     await finishFrames(tester);
@@ -145,6 +153,7 @@ void main() {
     await finishFrames(tester);
     expect(api.recoveryFinishes, [['fixture@example.org', code, 'Ab1!xy']]);
     expect(find.text('Password reset. Sign in with your new password.'), findsOneWidget);
+    debugPrint('Native smoke: MFA');
     api.requireFactor = true;
     tester.widget<TextField>(find.byKey(const Key('email'))).controller!.text = 'fixture@example.org';
     tester.widget<TextField>(find.byKey(const Key('password'))).controller!.text = 'synthetic-password';
@@ -158,6 +167,7 @@ void main() {
     expect(api.receivedFactor,'123456');
     expect(api.signedIn,true);
 
+    debugPrint('Native smoke: Final exception check');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

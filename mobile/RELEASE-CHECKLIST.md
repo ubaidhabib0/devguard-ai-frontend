@@ -1,6 +1,6 @@
 # DevGuard native release gates
 
-## Release candidate (0.3.4)
+## Release candidate (0.3.6+9)
 - Compile five native platform targets, run static analysis and shared regression suite.
 - Run native executable integration tests that verify rendered widget action callbacks with deterministic, isolated account and file-picker fixtures. Shared widget tests cover synthesized taps and typing. Native pointer, keyboard and file dialogs require physical testing. No production account creation, live payment or external security scan occurs in CI. The real HTTP contract uses isolated synthetic accounts and temporary SQLite, and the backend also tests migrated PostgreSQL separately.
 - Preserve all nine development packages across five platform artifacts, SHA-256 hashes, build metadata and aggregate release index. Verify the independently downloaded files against the pinned candidate revision. The MSI is tested for install/uninstall, DEB contents are checked and the DMG is mounted read-only in CI. Hashes verify integrity, not publisher identity.
@@ -10,10 +10,16 @@
 
 ## Staging acceptance evidence
 
-- [Render HTTPS acceptance](https://github.com/ubaidhabib0/devguard-ai-backend/actions/runs/51641974974) verified the four assessment types, PDFs, account isolation, MFA, session revocation and synthetic account deletion. The phishing response must identify Shield v1, exclude private URL components and honor reputation opt-out.
-- [Flutter live transport](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/runs/51642048938) independently verified Shield v1 and PDF isolation through the app client. These checks use synthetic accounts. Test physical devices separately.
+- [Render HTTPS acceptance](https://github.com/ubaidhabib0/devguard-ai-backend/actions/runs/52168853577) verified the four assessment types, PDFs, account isolation, MFA, session revocation and synthetic account deletion. The phishing response must identify Shield v1, exclude private URL components and honor reputation opt-out.
+- [Flutter live transport](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/runs/52168524250) independently verified Shield v1 and PDF isolation through the app client. These checks use synthetic accounts. Test physical devices separately.
 - The staging API and shared Shield service use a dedicated Render environment group. Keep the service credential out of client builds and repositories. Only DevGuard staging has been authorized for routing. If staging routing is rolled back, the two tests above should fail until restored.
-- [All five staging packages](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/runs/51422202572) built at frontend revision 129ee4c. Use the [device matrix](STAGING.md) for installation and manual verification. Require a complete native validation run and checksum index on the release revision separately.
+- [All five staging packages](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/runs/52168524443) built at frontend revision 094e6c0. Use the [device matrix](STAGING.md) for installation and manual verification. Require a complete native validation run and checksum index on the release revision separately.
+
+The staging server accepted six-character mixed passwords and rejected
+invalid changes. Existing passwords remain valid for login. Review the
+minimum length and account recovery protections before public launch.
+Only the approved Resend mailbox has delivery evidence. Verify the owned
+sender domain and a separate production sending key before expanding delivery.
 
 ## Mandatory before a public launch
 - Review backend and frontend PRs; deploy approved changes to an isolated staging environment, then production. Obtain separate approval before routing production DevGuard traffic to Shield.

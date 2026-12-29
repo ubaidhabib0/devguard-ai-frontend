@@ -1,4 +1,4 @@
-# Install DevGuard AI — development candidates
+# Install DevGuard-AI — development candidates
 
 Use only your project's [native validation runs](https://github.com/ubaidhabib0/devguard-ai-frontend/actions/workflows/devguard-native.yml).
 Select a successful candidate run and download the artifact for the target OS
@@ -14,6 +14,12 @@ Do not mix packages from different commits or runs.
 | macOS | `devguard-macos-development.dmg`, `devguard-macos-development.zip` | Development app; no verified Developer ID or notarization. |
 | iOS | `devguard-ios-unsigned-not-installable.zip` | Unsigned device app bundle, not an installable IPA. |
 
+For the university demo use the [isolated staging packages](STAGING.md).
+Check for the in-app staging banner before entering synthetic data. Both
+variants show DevGuard-AI as their launcher name. If a previous Android
+test build uses a different certificate, preserve local test files first.
+Android requires removing that build before installing the new one.
+
 Before use, extract the GitHub artifact and compare each package's SHA-256
 with its sibling `.sha256` file and the same-run release index. On Linux:
 `sha256sum -c filename.sha256`. On macOS: `shasum -a 256 -c filename.sha256`.
@@ -25,13 +31,13 @@ warnings or administrator restrictions.
   your organization's testing policy. AAB is for a separately signed store
   release process, not sideloading.
 - Windows: use the MSI's normal installer or extract the portable ZIP and
-  launch `ubix_devguard_ai.exe` alongside its DLLs. Use only an authorized
+  launch `DevGuard-AI.exe` alongside its DLLs. Use only an authorized
   development system.
 - Linux: on a compatible Debian/Ubuntu test system, use
   `sudo apt install ./devguard-linux-development.deb`; launch
   `ubix-devguard-ai-development`. Remove with
   `sudo apt remove ubix-devguard-ai-development`. Alternatively extract the
-  tarball and launch the executable inside the bundle.
+  tarball and launch `bundle/DevGuard-AI`.
 - macOS: mount the DMG and inspect the app. A signed/notarized build is required
   for ordinary trusted distribution; use the project's Flutter development
   runner on an authorized developer machine for testing.
