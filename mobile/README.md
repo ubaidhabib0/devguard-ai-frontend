@@ -1,4 +1,4 @@
-# UBIX DevGuard AI — native client (development 0.3.4)
+# DevGuard-AI — native client (development 0.3.6+9)
 
 Flutter application for Android, Windows, Linux, macOS and iOS, sharing the
 production DevGuard API and existing user accounts. This is a new development
@@ -15,8 +15,11 @@ cd mobile
 bash bootstrap.sh
 flutter analyze
 flutter test
-flutter run -d <device-id>
+flutter run -d DEVICE_ID --dart-define=DEVGUARD_STAGING=true \
+  --dart-define=DEVGUARD_STAGING_ORIGIN=https://devguard-ai-staging.onrender.com
 ```
+
+Replace `DEVICE_ID` with a target from `flutter devices`. Confirm the staging banner before using synthetic accounts. Omitting both defines selects the official API.
 
 On Windows, use Git Bash with Python and Flutter on PATH. The bootstrap copies
 only native runner templates from the pinned SDK and enables Android/macOS
@@ -38,11 +41,11 @@ network access and macOS user-selected file access. Use `flutter devices` to lis
 - Opt-in email verification, authenticator MFA enrollment and sign-in challenge, one-time backup codes, and password-confirmed factor disable. Identity changes revoke prior sessions.
 - Read-only billing provider status and Safepay payment history. Direct-desktop builds can open the existing browser workspace (no token transfer); mobile/store builds do not sell subscriptions.
 
-The Shield service integration remains in review. Until it is deployed and
-enabled server-side, the app uses the existing DevGuard phishing endpoint.
+The app uses the DevGuard phishing endpoint. Staging routes screening to
+Shield. Production routing requires separate operator approval.
 Provider lookups remain opt-in and the UI never claims a URL is guaranteed safe.
 
-CI builds development packages and gates their upload on native integration tests and SHA-256 checks. The new real HTTP contract starts a disposable API with synthetic accounts, ZIP and PDF, without contacting production. Physical testing, store signing, native file picker and PDF-save device tests, mobile store billing policy, operator closure review, actual email delivery and verified recovery, accessibility review and deployed staging HTTPS end-to-end testing remain release gates. iOS unsigned build is not installable on
+CI builds development packages and gates their upload on native integration tests and SHA-256 checks. The new real HTTP contract starts a disposable API with synthetic accounts, ZIP and PDF, without contacting production. Physical testing, store signing, native file picker and PDF-save device tests, mobile store billing policy, operator closure review, production sender verification, accessibility review and physical authenticator testing remain release gates. iOS unsigned build is not installable on
 an ordinary iPhone. No paid service or signing account is required for the
 current CI builds.
 

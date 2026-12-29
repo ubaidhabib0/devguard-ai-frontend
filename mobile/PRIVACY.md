@@ -1,4 +1,4 @@
-# DevGuard AI — draft privacy notice
+# DevGuard-AI — draft privacy notice
 
 This draft documents current client and backend behavior. It is not an approved
 public legal notice. Before distribution the operator must confirm applicable
