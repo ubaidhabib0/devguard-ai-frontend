@@ -4,10 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubix_devguard_ai/main.dart';
 
-import '../test/widget_test.dart' show FixtureApi, FixtureFiles, finishFrames;
+import '../test/widget_test.dart' show FixtureApi, FixtureFiles;
+
+// Live integration pumps wait on the host display. Start the transition,
+// allow Material route animations to finish, then render disposal callbacks.
+// A fixed frame budget also works with a blinking cursor or progress indicator.
+Future<void> finishFrames(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 550));
+  await tester.pump();
+}
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized()
+    ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
   testWidgets('Native executable renders and executes fixture-backed workflows', (tester) async {
     final api = FixtureApi();
     final files = FixtureFiles();
