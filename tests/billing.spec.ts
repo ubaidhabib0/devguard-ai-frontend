@@ -260,3 +260,48 @@ test("Safepay test checkout rejects a different environment's host", async ({ pa
   await expect(page).toHaveURL(/\/#plans$/);
   await expect(page.getByRole("button", { name: "Upgrade to Pro" })).toBeEnabled();
 });
+
+
+test("disabled public plans never invite a guest into checkout", async ({ page }) => {
+  const state = await mockBilling(page, { user: null, handle: async (route, url) => {
+    if (!url.pathname.endsWith("/billing/plans")) return false;
+    await json(route, {
+      provider: "unconfigured", mode: "unconfigured", provider_name: "Payments",
+      plans: { monthly: { ...ready.plans.monthly, enabled: false }, yearly: { ...ready.plans.yearly, enabled: false } },
+    });
+    return true;
+  } });
+  await page.goto("/#plans");
+  await expect(page.getByRole("button", { name: "Checkout unavailable" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Sign in to upgrade" })).toHaveCount(0);
+  await expect(page.locator(".pro-plan .price")).toContainText("$5.99");
+  await expect(page.locator(".plans-grid").getByRole("button", { name: "Create a free account" })).toBeEnabled();
+  expect(state.requests.some(r => r.path.includes("/billing/checkout"))).toBe(false);
+});
+
+for (const [name, overrides] of Object.entries({
+  "string capability": { checkout_enabled: "false" },
+  "disabled billing": { billing_enabled: false },
+  "invalid price": { plans: { ...ready.plans, monthly: { ...ready.plans.monthly, unit_amount: 1 } } },
+  "string plan flag": { plans: { ...ready.plans, monthly: { ...ready.plans.monthly, enabled: "false" } } },
+  "wrong currency": { plans: { ...ready.plans, monthly: { ...ready.plans.monthly, currency: "invalid" } } },
+})) {
+  test(`checkout stays locked on ${name}`, async ({ page }) => {
+    const state = await mockBilling(page, { configuration: { ...ready, ...overrides } });
+    await page.goto("/#plans");
+    await expect(page.getByRole("button", { name: "Checkout unavailable" })).toBeDisabled();
+    expect(state.requests.some(r => r.path.includes("/billing/checkout"))).toBe(false);
+  });
+}
+
+test("a mismatched sync response cannot show another account's entitlement or cancellation", async ({ page }) => {
+  await mockBilling(page, { handle: async (route, url) => {
+    if (!url.pathname.endsWith("/billing/sync")) return false;
+    await json(route, { ...active, user: { ...pro, id: "other-account" } });
+    return true;
+  } });
+  await page.goto("/#plans");
+  await expect(page.getByText("The billing status could not be verified. Please try again.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Free plan", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel subscription" })).toHaveCount(0);
+});
