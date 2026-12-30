@@ -40,3 +40,7 @@ The public `/billing/plans` catalog supplies prices before sign-in. Signed-in us
 Checkout returns open the plans screen and call the authenticated `/billing/sync` endpoint. A return URL alone never changes the plan or proves payment. The frontend displays only the backend's authoritative entitlement, distinguishes signed but unpaid events from paid subscriptions, and polls briefly for delayed provider confirmation. Customers can refresh status again if confirmation is still pending. An owned, cancellable subscription must be reported by the backend before the cancellation control appears.
 
 Cancellation requires an explicit confirmation describing its effects. The request remains pending until provider confirmation, and already verified paid access remains available through its confirmed end date. Cancellation does not automatically issue a refund. Failed payments, canceled checkout, expired checkout, and unavailable billing management have distinct states. Provider approval, merchant credentials, configured prices, and working signed webhook delivery are still required before live payments are available.
+
+## Cross-platform distribution
+
+See [distribution handoff](RELEASE.md) for exact successful CI evidence, download links, signing requirements and release gates.

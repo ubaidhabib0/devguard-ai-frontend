@@ -82,17 +82,23 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
   const automaticRequest = useRef("");
   const catalog = user ? configuration : publicPlans;
   const loading = !catalog && !configError;
-  const plan = catalog?.plans?.[term];
+  const offered = catalog?.plans?.[term];
+  // A mixed or malformed catalog must never present a different price at checkout.
+  const plan = offered?.currency === "usd" && offered.interval === (term === "monthly" ? "month" : "year")
+    && offered.unit_amount === (term === "monthly" ? 599 : 1390) ? offered : undefined;
   const provider = catalog?.provider ?? "unconfigured";
   const mode = catalog?.mode ?? "unconfigured";
   const providerName = catalog?.provider_name || "the payment provider";
   const hasPro = user?.subscription_tier === "pro";
-  const checkoutReady = (!user || !!configuration?.checkout_enabled) && !!plan?.enabled && ["stripe", "safepay"].includes(provider) && ["test", "live"].includes(mode);
-  const portalReady = !!configuration?.portal_enabled && !!user?.billing_customer;
+  const knownProvider = (provider === "stripe" || provider === "safepay") && (mode === "live" || mode === "test");
+  const checkoutReady = knownProvider && plan?.enabled === true
+    && (!user || (configuration?.billing_enabled === true && configuration.checkout_enabled === true));
+  const portalReady = knownProvider && provider === "stripe" && configuration?.portal_enabled === true && user?.billing_customer === true;
   const returnKey = returnInfo ? `${returnInfo.kind}:${returnInfo.reference ?? ""}:${returnInfo.sessionId ?? ""}` : "initial";
   const invalidReturn = !!returnInfo && ((returnInfo.kind === "success" && !returnInfo.reference && !returnInfo.sessionId) || !!(returnInfo.reference && returnInfo.sessionId));
-  const canCancel = !!configuration?.cancel_enabled && !!latest?.result.reference && latest.result.can_cancel
-    && !latest.result.cancellation_pending && !latest.result.cancel_at_period_end;
+  const canCancel = knownProvider && provider === "safepay" && configuration?.cancel_enabled === true
+    && !!latest?.result.reference && latest.result.can_cancel === true
+    && latest.result.cancellation_pending === false && latest.result.cancel_at_period_end === false;
 
   const synchronize = useCallback((request: SyncRequest) => {
     syncController.current?.abort();
@@ -108,7 +114,7 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        if (!result.user || typeof result.verified !== "boolean") throw new Error("The billing status could not be verified. Please try again.");
+        if (!result.user || result.user.id !== user?.id || typeof result.verified !== "boolean") throw new Error("The billing status could not be verified. Please try again.");
         setLatest({ result, source: request.source });
         updateUser(result.user);
         const pending = confirmationPending(result, request.source);
@@ -128,10 +134,10 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
       }
     }
     void refresh(0);
-  }, [clearReturn, mode, provider, updateUser]);
+  }, [clearReturn, mode, provider, updateUser, user?.id]);
 
   useEffect(() => {
-    if (!user?.id || !configuration || mode === "unconfigured" || invalidReturn) return;
+    if (!user?.id || !configuration || !knownProvider || invalidReturn) return;
     const key = `${provider}:${mode}:${returnKey}`;
     if (automaticRequest.current === key) return;
     const timer = setTimeout(() => {
@@ -139,7 +145,7 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
       synchronize({ source: returnInfo?.kind ?? "refresh", reference: returnInfo?.reference, sessionId: returnInfo?.sessionId });
     }, 0);
     return () => clearTimeout(timer);
-  }, [configuration, invalidReturn, mode, provider, returnInfo, returnKey, synchronize, user?.id]);
+  }, [configuration, invalidReturn, knownProvider, mode, provider, returnInfo, returnKey, synchronize, user?.id]);
 
   useEffect(() => () => {
     operationController.current?.abort();
@@ -156,7 +162,7 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
   }
 
   async function purchase(portal = false) {
-    if (!user) { signIn(); return; }
+    if (!user) { if (checkoutReady) signIn(); return; }
     if (inFlight.current || checking || (portal ? !portalReady : !checkoutReady || hasPro)) return;
     inFlight.current = true;
     const controller = new AbortController();
@@ -191,7 +197,7 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reference: latest.result.reference }), signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      if (!result.user || typeof result.verified !== "boolean") throw new Error("The cancellation status could not be verified. Refresh your billing status before trying again.");
+      if (!result.user || result.user.id !== user?.id || typeof result.verified !== "boolean") throw new Error("The cancellation status could not be verified. Refresh your billing status before trying again.");
       setLatest({ result, source: "refresh" });
       updateUser(result.user);
       setCancelOpen(false);
@@ -223,7 +229,7 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
       <div><h2>{hasPro ? "Pro plan" : "Free plan"}</h2><p>{user.scans_used} of {user.scan_limit} assessments used in your current allowance.</p>
         {hasPro && user.pro_until && <p>Access confirmed through {new Date(user.pro_until).toLocaleDateString()}.</p>}
       </div>
-      <button className="text-button billing-refresh" type="button" disabled={checking || !!busy || loading || mode === "unconfigured"} onClick={refreshStatus}><RefreshCw size={15}/>{checking ? "Checking…" : "Refresh billing status"}</button>
+      <button className="text-button billing-refresh" type="button" disabled={checking || !!busy || loading || !knownProvider} onClick={refreshStatus}><RefreshCw size={15}/>{checking ? "Checking…" : "Refresh billing status"}</button>
     </section>}
     <div className="tabs billing-tabs" role="group" aria-label="Billing frequency">
       <button type="button" aria-pressed={term === "monthly"} className={term === "monthly" ? "selected" : ""} disabled={!!busy} onClick={() => changeTerm("monthly")}>Monthly</button>
@@ -245,11 +251,11 @@ export function Plans({ user, configuration, publicPlans, configError, retryConf
         <ul><li><CircleCheck/> 100 assessments per 30 days</li><li><CircleCheck/> All Free plan features</li><li><CircleCheck/> Website cookie attribute checks</li><li><CircleCheck/> Monthly or yearly access</li></ul>
         {hasPro ? <>
           <p>Your current plan</p>
-          {user?.billing_customer && configuration?.portal_enabled && <button className="button primary" type="button" disabled={!!busy || checking || !portalReady} onClick={() => void purchase(true)}>{busy === "portal" ? "Opening billing…" : "Manage billing"}<ArrowRight size={17}/></button>}
-        </> : <button className="button primary" type="button" disabled={!!busy || checking || (!!user && !checkoutReady)} onClick={() => void purchase()}>
-          {busy === "checkout" ? "Opening secure checkout…" : !user ? "Sign in to upgrade" : checkoutReady ? "Upgrade to Pro" : loading ? "Checking availability…" : "Checkout unavailable"}<ArrowRight size={17}/>
+          {portalReady && <button className="button primary" type="button" disabled={!!busy || checking || !portalReady} onClick={() => void purchase(true)}>{busy === "portal" ? "Opening billing…" : "Manage billing"}<ArrowRight size={17}/></button>}
+        </> : <button className="button primary" type="button" disabled={!!busy || checking || !checkoutReady} onClick={() => void purchase()}>
+          {busy === "checkout" ? "Opening secure checkout…" : checkoutReady ? (user ? "Upgrade to Pro" : "Sign in to upgrade") : loading ? "Checking availability…" : "Checkout unavailable"}<ArrowRight size={17}/>
         </button>}
-        {user?.billing_customer && !hasPro && configuration?.portal_enabled && <button type="button" className="text-button" disabled={!!busy || checking || !portalReady} onClick={() => void purchase(true)}>Manage existing billing</button>}
+        {!hasPro && portalReady && <button type="button" className="text-button" disabled={!!busy || checking || !portalReady} onClick={() => void purchase(true)}>Manage existing billing</button>}
         {canCancel && <button type="button" className="button secondary" disabled={!!busy || checking} onClick={() => setCancelOpen(true)}>Cancel subscription</button>}
         {user?.billing_customer && !loading && !portalReady && !configuration?.cancel_enabled && <p>Billing management is currently unavailable. Refresh availability to try again.</p>}
         {checkoutReady && <p className="billing-security"><LockKeyhole size={16}/> Continue to {providerName} to enter your payment details securely.</p>}

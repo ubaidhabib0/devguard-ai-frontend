@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DevGuard AI | Security Workspace",
+  title: "DevGuard-AI",
   description: "Assess source code, review website security, and check suspicious links for phishing signals.",
 };
 

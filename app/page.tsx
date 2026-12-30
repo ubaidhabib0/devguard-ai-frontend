@@ -1,5 +1,7 @@
 "use client";
 
+import { passwordHint, passwordRules } from "./password-policy";
+
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CircleCheck,
@@ -9,16 +11,17 @@ import {
 import { api, ApiError, post, SESSION_EXPIRED_EVENT, type Assessment, type BillingCatalog, type BillingTerm, type Configuration, type Kind, type Overview, type Status, type User } from "./api";
 import { Plans, type BillingReturn } from "./billing";
 import { Report } from "./report";
+import { AccountSettings, BackupCodesDialog } from "./account";
 
-type View = "overview" | "project" | "website" | "phishing" | "history" | "plans";
+type View = "overview" | "project" | "website" | "phishing" | "history" | "plans" | "account";
 type Location = { view: View; id?: string };
 const viewNames: Record<View, string> = {
   overview: "Overview", project: "Project assessment", website: "Website security", phishing: "Phishing check",
-  history: "Assessment history", plans: "Plans & billing",
+  history: "Assessment history", plans: "Plans & billing", account: "Account security",
 };
 const sourceNames: Record<Kind, string> = { zip: "ZIP project", github: "GitHub project", website: "Website security", phishing: "Phishing check" };
 const workspace = [
-  { view: "overview", icon: LayoutGrid }, { view: "history", icon: History }, { view: "plans", icon: CreditCard },
+  { view: "overview", icon: LayoutGrid }, { view: "history", icon: History }, { view: "plans", icon: CreditCard }, { view: "account", icon: LockKeyhole },
 ] as const;
 const tools = [
   { view: "project", icon: CodeXml, color: "green", label: "Project assessment", description: "Inspect a ZIP archive or GitHub repository for code quality, dependencies, and security findings." },
@@ -40,6 +43,7 @@ export default function Home() {
   const [location, setLocation] = useState<Location>({ view: "overview" });
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
   const [publicPlans, setPublicPlans] = useState<BillingCatalog | null>(null);
@@ -174,7 +178,7 @@ export default function Home() {
       {mobile && <button type="button" className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
       <aside className={`sidebar ${mobile ? "sidebar-open" : ""}`} aria-label="Workspace">
         <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); navigate("overview"); }}>
-          <span className="logo"><ShieldCheck size={23} strokeWidth={2} /></span><span>DevGuard<span className="brand-accent"> AI</span></span>
+          <span className="logo"><ShieldCheck size={23} strokeWidth={2} /></span><span>DevGuard<span className="brand-accent">-AI</span></span>
         </a>
         <nav aria-label="Main navigation">
           <span className="nav-heading">Workspace</span>{navGroup(workspace.slice(0, 2))}
@@ -202,11 +206,16 @@ export default function Home() {
             !user && view !== "plans" ? <section className="panel gate"><span className="tool-icon green"><LockKeyhole size={24} /></span><h1>{viewNames[view]}</h1><p>Sign in to run assessments and keep your reports together.</p><button className="button primary" onClick={() => setAuthMode("login")}>Sign in <ArrowRight size={16} /></button><button className="button quiet" onClick={() => setAuthMode("register")}>Create account</button></section> :
             tool && user ? <ScanForm key={`${user.id}-${tool.view}`} tool={tool} user={user} configuration={configuration} onSubmit={submitted} openPlans={() => navigate("plans")} /> :
             view === "plans" ? <Plans key={user?.id ?? "guest"} user={user} configuration={configuration} publicPlans={publicPlans} configError={configError} retryConfiguration={retryConfiguration} term={billingTerm} changeTerm={setBillingTerm} signIn={() => setAuthMode("login")} signUp={() => setAuthMode("register")} returnInfo={billingReturn} clearReturn={clearBillingReturn} updateUser={updateBillingUser} /> :
+            view === "account" && user ? <AccountSettings key={user.id} user={user}
+              onSignOut={() => { clearSession(); setAuthMode("login"); }}
+              onBackupCodes={codes => { clearSession(); setBackupCodes(codes); }}
+              onProfile={() => void updateUser()} /> :
             location.id ? <AssessmentView key={`${user?.id}-${location.id}`} id={location.id} back={() => navigate("history")} /> :
             <HistoryView key={user?.id} open={(id) => navigate("history", id)} start={() => navigate("project")} />}
         </main>
-        <footer className="page-footer"><span>DevGuard AI</span><span>Code quality · Website security · Phishing detection</span></footer>
+        <footer className="page-footer"><span>DevGuard-AI</span><span>Code quality · Website security · Phishing detection</span></footer>
       </div>
+      {backupCodes.length > 0 && <BackupCodesDialog codes={backupCodes} done={() => {setBackupCodes([]);setAuthMode("login");}} />}
       {authMode && <AuthDialog mode={authMode} close={() => setAuthMode(null)} change={setAuthMode} onSuccess={(profile) => { profileRequest.current?.abort(); setUser(profile); setConfiguration(null); setConfigError(""); setAuthReady(true); setAuthMode(null); setBanner(""); }} />}
     </div>
   );
@@ -216,7 +225,11 @@ function AuthDialog({ mode, close, change, onSuccess }: { mode: "login" | "regis
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const register = mode === "register";
+  const [requiresFactor, setRequiresFactor] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [notice, setNotice] = useState("");
+  const register = mode === "register" && !recovering;
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -227,22 +240,46 @@ function AuthDialog({ mode, close, change, onSuccess }: { mode: "login" | "regis
     setBusy(true);
     setError("");
     const values = Object.fromEntries(new FormData(event.currentTarget));
-    try { onSuccess(await post<User>(register ? "/auth/register" : "/auth/session/login", values)); }
-    catch (failure) { setError(errorText(failure)); }
+    try {
+      if (recovering && !recoveryEmail) {
+        await post("/auth/password/recovery/start", { email: values.email });
+        setRecoveryEmail(String(values.email));
+        setNotice("If eligible, check your email for a recovery code.");
+      } else if (recovering) {
+        if (values.new_password !== values.confirmation) { setError("Passwords must match."); return; }
+        await post("/auth/password/recovery/finish", { email: recoveryEmail, code: values.code, new_password: values.new_password });
+        setRecovering(false); setRecoveryEmail(""); setRequiresFactor(false);
+        setNotice("Password reset. Sign in with your new password.");
+      } else onSuccess(await post<User>(register ? "/auth/register" : "/auth/session/login", values));
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 428) setRequiresFactor(true);
+      setError(errorText(failure));
+    }
     finally { setBusy(false); }
   }
   return <dialog ref={dialog} onCancel={(event) => { event.preventDefault(); if (!busy) close(); }} aria-labelledby="auth-title">
     <div className="dialog-heading"><span className="logo"><ShieldCheck size={23} /></span><button className="icon-button" type="button" aria-label="Close sign-in dialog" disabled={busy} onClick={close}><X size={22} /></button></div>
-    <h2 id="auth-title">{register ? "Create your account" : "Sign in to DevGuard"}</h2>
+    <h2 id="auth-title">{recovering ? "Recover your account" : register ? "Create your account" : "Sign in to DevGuard-AI"}</h2>
     <p>{register ? "Start your free security workspace." : "Access your assessments and reports."}</p>
-    <form className="form-stack" onSubmit={submit}>
+    <form key={recovering ? recoveryEmail ? "finish" : "start" : mode} className="form-stack" onSubmit={submit}>
       {register && <label>Full name<input name="name" autoComplete="name" minLength={2} maxLength={80} required /></label>}
-      <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
-      <label>Password<input name="password" type="password" autoComplete={register ? "new-password" : "current-password"} minLength={register ? 12 : 1} maxLength={128} required />{register && <small>Use at least 12 characters.</small>}</label>
+      {(!recovering || !recoveryEmail) && <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>}
+      {!recovering && <label>Password<input name="password" type="password" autoComplete={register ? "new-password" : "current-password"} {...(register ? passwordRules : {minLength: 1})} maxLength={128} required />{register && <small>{passwordHint}</small>}</label>}
+      {!recovering && requiresFactor && <label>Authenticator or backup code<input name="mfa_code" type="password" autoComplete="one-time-code" maxLength={64} required /></label>}
+      {recovering && recoveryEmail && <>
+        <label>Recovery code<input name="code" type="password" autoComplete="one-time-code" minLength={43} maxLength={43} required /></label>
+        <small>{passwordHint}</small>
+      <label>New password<input name="new_password" type="password" autoComplete="new-password" {...passwordRules} maxLength={128} required /></label>
+        <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" {...passwordRules} maxLength={128} required /></label>
+      </>}
+      {notice && <p role="status">{notice}</p>}
       {error && <ErrorNote message={error} />}
-      <button type="submit" className="button primary" disabled={busy}>{busy && <LoaderCircle className="spin" size={17} />}{register ? "Create account" : "Sign in"}</button>
+      <button type="submit" className="button primary" disabled={busy}>{busy && <LoaderCircle className="spin" size={17} />}{recovering ? recoveryEmail ? "Reset password" : "Request recovery code" : register ? "Create account" : "Sign in"}</button>
     </form>
-    <div className="dialog-switch">{register ? "Already have an account?" : "New to DevGuard?"} <button className="text-button" disabled={busy} onClick={() => { setError(""); change(register ? "login" : "register"); }}>{register ? "Sign in" : "Create an account"}</button></div>
+    {!register && <button className="text-button" disabled={busy} onClick={() => {
+      setRecovering(!recovering); setRecoveryEmail(""); setRequiresFactor(false);setError("");setNotice("");
+    }}>{recovering ? "Back to sign in" : "Forgot password?"}</button>}
+    {!recovering && <div className="dialog-switch">{register ? "Already have an account?" : "New to DevGuard-AI?"} <button className="text-button" disabled={busy} onClick={() => { setError(""); setRequiresFactor(false); setNotice(""); change(register ? "login" : "register"); }}>{register ? "Sign in" : "Create an account"}</button></div>}
   </dialog>;
 }
 
@@ -284,7 +321,7 @@ function OverviewView({ user, open, start }: { user: User | null; open: (view: V
   return <>
     <div className="dashboard-heading"><SectionHeading title="Security overview">{user ? "Track assessments, review findings, and run your next check." : "Assess code, review website security, and investigate suspicious links."}</SectionHeading>{user && <button className="button primary desktop-new" onClick={start}><ScanLine size={17} /> New assessment</button>}</div>
     <section className="hero" aria-labelledby="hero-title">
-      <div className="hero-copy"><div className="hero-label"><ShieldCheck size={15}/> DevGuard AI</div><h2 id="hero-title">Find security issues<br/>before they spread.</h2><p>Inspect source code, review website settings, and check suspicious URLs from one workspace.</p><div className="hero-actions"><button className="button hero-primary" onClick={start}>{user ? "Start an assessment" : "Get started"} <ArrowRight size={17}/></button><button className="button hero-secondary" onClick={() => open("phishing")}><Link2 size={16}/> Check a link</button></div></div>
+      <div className="hero-copy"><div className="hero-label"><ShieldCheck size={15}/> DevGuard-AI</div><h2 id="hero-title">Find security issues<br/>before they spread.</h2><p>Inspect source code, review website settings, and check suspicious URLs from one workspace.</p><div className="hero-actions"><button className="button hero-primary" onClick={start}>{user ? "Start an assessment" : "Get started"} <ArrowRight size={17}/></button><button className="button hero-secondary" onClick={() => open("phishing")}><Link2 size={16}/> Check a link</button></div></div>
       <Radar />
     </section>
     {user && <div className="stats-grid">{stats.map(({ title, icon: Icon, value, color }) => <div className="stat panel" key={title}><div className="stat-label"><span>{title}</span><span className={`tool-icon ${color}`}><Icon size={18}/></span></div><strong>{value ?? "—"}</strong></div>)}</div>}
